@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/cybericebox/backend/internal/config"
+	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/middleware"
 )
 
@@ -22,6 +23,7 @@ func hardened(t *testing.T, cfg config.HTTPControllerConfig) *gin.Engine {
 		t.Fatal(err)
 	}
 	r.GET("/ip", func(c *gin.Context) { c.String(http.StatusOK, c.ClientIP()) })
+	r.GET("/client", func(c *gin.Context) { c.String(http.StatusOK, clientaddr.FromRequest(c.Request)) })
 	r.POST("/json", func(c *gin.Context) {
 		if _, err := io.ReadAll(c.Request.Body); err != nil {
 			c.Status(http.StatusRequestEntityTooLarge)
@@ -89,5 +91,25 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "203.0.113.1") {
 		t.Fatal("sanity")
+	}
+}
+
+func TestClientIPTrustSettingReachesTheHandlers(t *testing.T) {
+	get := func(r *gin.Engine) string {
+		req := httptest.NewRequest(http.MethodGet, "/client", nil)
+		req.RemoteAddr = "10.0.0.5:5555"
+		req.Header.Set("X-Forwarded-For", "6.6.6.6, 198.51.100.7")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Body.String()
+	}
+	if got := get(hardened(t, config.HTTPControllerConfig{MaxBodyBytes: 1024})); got != "10.0.0.5" {
+		t.Errorf("default trusts no forwarding header without a certificate: %q", got)
+	}
+	if got := get(hardened(t, config.HTTPControllerConfig{MaxBodyBytes: 1024, ClientIPTrust: "cidr:10.0.0.0/8 -> X-Forwarded-For"})); got != "198.51.100.7" {
+		t.Errorf("cidr rule: %q", got)
+	}
+	if err := hardenRouter(gin.New(), &config.HTTPControllerConfig{MaxBodyBytes: 1024, ClientIPTrust: "bogus"}); err == nil {
+		t.Error("an invalid CLIENT_IP_TRUST must be refused")
 	}
 }

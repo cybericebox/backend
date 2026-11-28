@@ -3,6 +3,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -11,6 +12,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/cybericebox/backend/internal/config"
+	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/errjournal"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/handler"
 	_ "github.com/cybericebox/backend/internal/delivery/controller/http/handler/apidocs"
@@ -45,13 +47,21 @@ type (
 
 // hardenRouter sets how the client address is found and what every request and response is held to. No
 // forwarding header is trusted (gin gets no trusted proxy, so ClientIP is the connection's own address). The
-// client address the handlers record is clientaddr.FromRequest: the same peer, except CF-Connecting-IP on a
-// connection with a verified client certificate. A client must not choose its address to dodge the per-address
+// client address the handlers record is clientaddr.FromRequest: the same peer, except where a rule of
+// CLIENT_IP_TRUST trusts a header (default: CF-Connecting-IP on a connection with a verified client certificate). A client must not choose its address to dodge the per-address
 // limits. Every body is capped.
 func hardenRouter(router *gin.Engine, cfg *config.HTTPControllerConfig) error {
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return err
 	}
+	policy, err := clientaddr.Parse(cfg.ClientIPTrust)
+	if err != nil {
+		return fmt.Errorf("CLIENT_IP_TRUST: %w", err)
+	}
+	router.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(clientaddr.NewContext(c.Request.Context(), policy))
+		c.Next()
+	})
 	router.Use(middleware.BodyLimit(cfg.MaxBodyBytes), middleware.SecurityHeaders)
 	return nil
 }

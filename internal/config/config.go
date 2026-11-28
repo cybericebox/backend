@@ -15,6 +15,7 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/rs/zerolog/log"
 
+	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	resourcesModel "github.com/cybericebox/backend/internal/model/resources"
 	retentionModel "github.com/cybericebox/backend/internal/model/retention"
@@ -425,6 +426,10 @@ type (
 		HealthBind string `env:"HEALTH_BIND" envDefault:"0.0.0.0"`
 		// MaxBodyBytes caps every request body; an upload route states its own larger cap.
 		MaxBodyBytes int64 `env:"MAX_REQUEST_BODY_BYTES" envDefault:"10485760"`
+		// ClientIPTrust (CLIENT_IP_TRUST) lists the rules "who -> header" that say when a forwarding header gives the
+		// client address: see clientaddr.Parse. The default is clientaddr.DefaultTrust (a verified client certificate
+		// -> CF-Connecting-IP); "none" trusts no header.
+		ClientIPTrust string `env:"CLIENT_IP_TRUST" envDefault:"cert -> CF-Connecting-IP"`
 	}
 
 	HTTPServerConfig struct {
@@ -836,6 +841,9 @@ func (c AgentConfig) Validate() error {
 func (c HTTPControllerConfig) Validate() error {
 	if c.MaxBodyBytes < 1 {
 		return errors.New("MAX_REQUEST_BODY_BYTES must be at least 1")
+	}
+	if _, err := clientaddr.Parse(c.ClientIPTrust); err != nil {
+		return fmt.Errorf("CLIENT_IP_TRUST: %w", err)
 	}
 	return c.Server.validate()
 }

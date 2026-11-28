@@ -78,6 +78,11 @@ func TestHTTPControllerConfig_Validate(t *testing.T) {
 		{"unknown client auth", func(c *HTTPControllerConfig) { c.Server.TLS.ClientAuth = "maybe" }, "off, optional or require"},
 		{"bad min version", func(c *HTTPControllerConfig) { c.Server.TLS.MinVersion = "1.1" }, "MIN_VERSION"},
 		{"both listeners off", func(c *HTTPControllerConfig) { c.Server.Port = "" }, "no listener"},
+		{"client IP trust: valid", func(c *HTTPControllerConfig) {
+			c.ClientIPTrust = "cidr:10.0.0.0/8 -> X-Forwarded-For; cert -> CF-Connecting-IP"
+		}, ""},
+		{"client IP trust: bad header", func(c *HTTPControllerConfig) { c.ClientIPTrust = "cert -> Forwarded" }, "CLIENT_IP_TRUST"},
+		{"client IP trust: bad CIDR", func(c *HTTPControllerConfig) { c.ClientIPTrust = "cidr:10.0.0.0/40 -> X-Real-IP" }, "CLIENT_IP_TRUST"},
 	}
 	for _, tc := range cases {
 		c := base()
