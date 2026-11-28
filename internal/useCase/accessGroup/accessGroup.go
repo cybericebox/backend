@@ -62,7 +62,7 @@ type Repository interface {
 	ListGroupMemberParticipants(ctx context.Context, arg postgres.ListGroupMemberParticipantsParams) ([]uuid.UUID, error)
 	IsApprovedParticipant(ctx context.Context, arg postgres.IsApprovedParticipantParams) (bool, error)
 	AccessEventExists(ctx context.Context, id uuid.UUID) (bool, error)
-	AccessUserExists(ctx context.Context, id uuid.UUID) (bool, error)
+	AccessUserRole(ctx context.Context, id uuid.UUID) (string, error)
 	InsertAccessGroupLog(ctx context.Context, arg postgres.InsertAccessGroupLogParams) error
 }
 
@@ -358,12 +358,17 @@ func (u *Groups) AddMember(ctx context.Context, groupID, userID uuid.UUID) error
 	if err := u.lockGroup(txCtx, repo, s, groupID, true); err != nil {
 		return err
 	}
-	exists, err := repo.AccessUserExists(txCtx, userID)
+	targetRole, err := repo.AccessUserRole(txCtx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return accessGroupModel.ErrMemberNotFound.Err()
+	}
 	if err != nil {
 		return platformErr(err, "Failed to check the person")
 	}
-	if !exists {
-		return accessGroupModel.ErrMemberNotFound.Err()
+	// "Manage only lower" (spec §6.4): the caller changes the access only of an account they manage, so a group never
+	// lifts an account the caller could not touch.
+	if claims, ok := rbac.CurrentUserSessionFromContext(ctx); !ok || !rbac.CanManageAccount(claims.Role, rbac.Role(targetRole)) {
+		return accessGroupModel.ErrNotHeld.Err()
 	}
 	held, err := repo.ListLiveAccessGroupGrants(txCtx, groupID)
 	if err != nil {

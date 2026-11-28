@@ -14,7 +14,8 @@ import (
 
 type Querier interface {
 	AccessEventExists(ctx context.Context, id uuid.UUID) (bool, error)
-	AccessUserExists(ctx context.Context, id uuid.UUID) (bool, error)
+	// The stored role of an active person (no row: not found or cannot hold access).
+	AccessUserRole(ctx context.Context, id uuid.UUID) (string, error)
 	AddAccessGroupMember(ctx context.Context, arg AddAccessGroupMemberParams) (int64, error)
 	AddErrorNotFound(ctx context.Context, arg AddErrorNotFoundParams) error
 	AddErrorNotificationTarget(ctx context.Context, arg AddErrorNotificationTargetParams) (int64, error)

@@ -80,6 +80,7 @@ func TestJoinEventOpenRegistrationPublishesCompletionAndEnrollmentInUoW(t *testi
 func TestApproveParticipantPublishesApprovalAndEnrollmentInUoW(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := newFormGateMock(ctrl)
+	allowNonStaff(q)
 	unit := &testUoW{}
 	publisher := &recordingSignalPublisher{}
 	uc := event.NewEventUseCase(event.Dependencies{

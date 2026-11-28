@@ -24,15 +24,16 @@ func (q *Queries) AccessEventExists(ctx context.Context, id uuid.UUID) (bool, er
 	return column_1, err
 }
 
-const accessUserExists = `-- name: AccessUserExists :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND deleted_at IS NULL)::boolean
+const accessUserRole = `-- name: AccessUserRole :one
+SELECT role::text AS role FROM users WHERE id = $1 AND status = 'active' AND deleted_at IS NULL
 `
 
-func (q *Queries) AccessUserExists(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, accessUserExists, id)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
+// The stored role of an active person (no row: not found or cannot hold access).
+func (q *Queries) AccessUserRole(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, accessUserRole, id)
+	var role string
+	err := row.Scan(&role)
+	return role, err
 }
 
 const addAccessGroupMember = `-- name: AddAccessGroupMember :execrows

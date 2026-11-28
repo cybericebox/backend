@@ -31,7 +31,7 @@ type fakeRepo struct {
 	groups       map[uuid.UUID]*postgres.GetAccessGroupRow
 	members      map[uuid.UUID][]uuid.UUID
 	grants       []postgres.ListAccessGroupGrantsRow
-	users        map[uuid.UUID]bool
+	users        map[uuid.UUID]string
 	events       map[uuid.UUID]bool
 	participants map[[2]uuid.UUID]bool
 	logs         []postgres.InsertAccessGroupLogParams
@@ -39,7 +39,7 @@ type fakeRepo struct {
 
 func newRepo() *fakeRepo {
 	return &fakeRepo{groups: map[uuid.UUID]*postgres.GetAccessGroupRow{}, members: map[uuid.UUID][]uuid.UUID{},
-		users: map[uuid.UUID]bool{}, events: map[uuid.UUID]bool{}, participants: map[[2]uuid.UUID]bool{}}
+		users: map[uuid.UUID]string{}, events: map[uuid.UUID]bool{}, participants: map[[2]uuid.UUID]bool{}}
 }
 
 func (f *fakeRepo) addGroup(archived bool) uuid.UUID {
@@ -157,8 +157,12 @@ func (f *fakeRepo) IsApprovedParticipant(_ context.Context, a postgres.IsApprove
 func (f *fakeRepo) AccessEventExists(_ context.Context, e uuid.UUID) (bool, error) {
 	return f.events[e], nil
 }
-func (f *fakeRepo) AccessUserExists(_ context.Context, u uuid.UUID) (bool, error) {
-	return f.users[u], nil
+func (f *fakeRepo) AccessUserRole(_ context.Context, u uuid.UUID) (string, error) {
+	role, ok := f.users[u]
+	if !ok {
+		return "", pgx.ErrNoRows
+	}
+	return role, nil
 }
 func (f *fakeRepo) InsertAccessGroupLog(_ context.Context, a postgres.InsertAccessGroupLogParams) error {
 	f.logs = append(f.logs, a)
@@ -196,7 +200,7 @@ func setup(role authz.RoleName, atEvent map[uuid.UUID]authz.RoleName) (*harness,
 	ev := authz.NewEvaluator(store, func() time.Time { return clock })
 	h := &harness{repo: repo, uow: uow, caller: id()}
 	h.uc = accessGroup.New(repo, fakeWorker{repo, uow}, ev, func() time.Time { return clock })
-	ctx := rbac.ContextWithCurrentUserSession(context.Background(), rbac.Claims{UserID: h.caller, AccessVersion: 1})
+	ctx := rbac.ContextWithCurrentUserSession(context.Background(), rbac.Claims{UserID: h.caller, Role: rbac.RoleSuperAdmin, AccessVersion: 1})
 	return h, ctx
 }
 
@@ -227,7 +231,7 @@ func TestNobodyChangesAGroupTheyAreIn(t *testing.T) {
 	g := h.repo.addGroup(false)
 	h.repo.members[g] = []uuid.UUID{h.caller}
 	other := id()
-	h.repo.users[other] = true
+	h.repo.users[other] = "user"
 
 	_, err := h.uc.UpdateGroup(ctx, g, "new", "")
 	isErr(t, err, accessGroupModel.ErrOwnGroup)
@@ -253,7 +257,7 @@ func TestAddMemberChecksPersonAndArchive(t *testing.T) {
 	isErr(t, h.uc.AddMember(ctx, id(), id()), accessGroupModel.ErrGroupNotFound)
 	archived := h.repo.addGroup(true)
 	user := id()
-	h.repo.users[user] = true
+	h.repo.users[user] = "user"
 	isErr(t, h.uc.AddMember(ctx, archived, user), accessGroupModel.ErrGroupArchived)
 
 	require.NoError(t, h.uc.AddMember(ctx, g, user))
@@ -269,7 +273,7 @@ func TestAddMemberNeedsEverythingTheGroupHolds(t *testing.T) {
 	for _, role := range []authz.RoleName{authz.Admin, authz.SuperAdmin} {
 		h, ctx := setup(role, nil)
 		g := h.repo.addGroup(false)
-		h.repo.users[user] = true
+		h.repo.users[user] = "user"
 		h.repo.grants = []postgres.ListAccessGroupGrantsRow{{ID: id(), ScopeType: "platform", RoleKey: string(authz.Sysadmin)}}
 		err := h.uc.AddMember(ctx, g, user)
 		if role == authz.SuperAdmin {
@@ -286,7 +290,7 @@ func TestAddMemberRefusesAnApprovedParticipantOfAnEventTheGroupHolds(t *testing.
 	event, user := id(), id()
 	h, ctx := setup(authz.SuperAdmin, nil)
 	g := h.repo.addGroup(false)
-	h.repo.users[user] = true
+	h.repo.users[user] = "user"
 	h.repo.grants = []postgres.ListAccessGroupGrantsRow{{ID: id(), ScopeType: "event", EventID: uuid.NullUUID{UUID: event, Valid: true}, RoleKey: string(authz.EventObserver)}}
 	h.repo.participants[[2]uuid.UUID{event, user}] = true
 	isErr(t, h.uc.AddMember(ctx, g, user), accessGroupModel.ErrParticipantConflict)
@@ -403,4 +407,22 @@ func TestACallWithoutASessionIsRefused(t *testing.T) {
 	_, err := h.uc.CreateGroup(context.Background(), "x", "")
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, accessGroupModel.ErrGroupNotFound.Err()))
+}
+
+func TestAddMemberOnlyAnAccountTheCallerManages(t *testing.T) {
+	target := id()
+	// A super admin manages everyone; a plain role (here the one a catalog manager has) manages nobody above user.
+	h, ctx := setup(authz.SuperAdmin, nil)
+	g := h.repo.addGroup(false)
+	h.repo.users[target] = "admin"
+	require.NoError(t, h.uc.AddMember(ctx, g, target))
+
+	h, _ = setup(authz.SuperAdmin, nil)
+	ctx = rbac.ContextWithCurrentUserSession(context.Background(), rbac.Claims{UserID: h.caller, Role: rbac.RoleAdmin})
+	g = h.repo.addGroup(false)
+	h.repo.users[target] = "admin"
+	isErr(t, h.uc.AddMember(ctx, g, target), accessGroupModel.ErrNotHeld)
+	assert.Empty(t, h.repo.members[g])
+	h.repo.users[target] = "user"
+	require.NoError(t, h.uc.AddMember(ctx, g, target))
 }

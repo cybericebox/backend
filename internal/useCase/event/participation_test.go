@@ -452,6 +452,7 @@ func TestGetJoinInfo_RowExists_ReturnsItsStatus(t *testing.T) {
 func TestApproveParticipant_Pending_WritesApprovedWithDecidedBy(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := newFormGateMock(ctrl)
+	allowNonStaff(q)
 	uc := newUC(q)
 	eventID := uuid.Must(uuid.NewV7())
 	userID := uuid.Must(uuid.NewV7())
@@ -487,6 +488,7 @@ func TestApproveParticipant_Pending_WritesApprovedWithDecidedBy(t *testing.T) {
 func TestApproveParticipant_IndividualAfterStart_CreatesSoloTeam(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := newFormGateMock(ctrl)
+	allowNonStaff(q)
 	unit := &testUoW{}
 	uc := event.NewEventUseCase(event.Dependencies{Repo: q, UoW: testUnitOfWorker{repo: q, unit: unit}})
 	eventID, userID, moderatorID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
@@ -520,6 +522,7 @@ func TestApproveParticipant_IndividualAfterStart_CreatesSoloTeam(t *testing.T) {
 func TestApproveParticipant_NotPending_ReturnsErrParticipantNotPending(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := newFormGateMock(ctrl)
+	allowNonStaff(q)
 	uc := newUC(q)
 	eventID := uuid.Must(uuid.NewV7())
 	userID := uuid.Must(uuid.NewV7())
@@ -540,6 +543,7 @@ func TestApproveParticipant_NotPending_ReturnsErrParticipantNotPending(t *testin
 func TestApproveParticipant_NoRow_ReturnsErrParticipantNotFound(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	q := newFormGateMock(ctrl)
+	allowNonStaff(q)
 	uc := newUC(q)
 	eventID := uuid.Must(uuid.NewV7())
 	userID := uuid.Must(uuid.NewV7())
@@ -782,6 +786,20 @@ func TestJoinEvent_StaffThroughAGrantIsRejected(t *testing.T) {
 	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), postgres.HasLiveEventAccessGrantParams{EventID: eventID, UserID: userID}).Return(true, nil)
 
 	_, err := uc.JoinEvent(context.Background(), eventID, userID)
+	if !errors.Is(err, participantModel.ErrStaffCannotParticipate.Err()) {
+		t.Fatalf("want ErrStaffCannotParticipate, got %v", err)
+	}
+}
+
+func TestApproveParticipant_StaffThroughAGrantIsRefused(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := newFormGateMock(ctrl)
+	uc := newUC(q)
+	eventID, userID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	q.EXPECT().GetEventManager(gomock.Any(), gomock.Any()).Return(postgres.EventManager{}, pgx.ErrNoRows)
+	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), gomock.Any()).Return(true, nil)
+
+	err := uc.ApproveParticipant(context.Background(), eventID, userID, uuid.Must(uuid.NewV7()))
 	if !errors.Is(err, participantModel.ErrStaffCannotParticipate.Err()) {
 		t.Fatalf("want ErrStaffCannotParticipate, got %v", err)
 	}

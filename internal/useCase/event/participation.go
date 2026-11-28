@@ -438,6 +438,14 @@ func (u *EventUseCase) SetIndividualParticipantHidden(ctx context.Context, event
 // ApproveParticipant transitions a pending request to approved. Route gate:
 // events.write (or a dedicated moderation permission).
 func (u *EventUseCase) ApproveParticipant(ctx context.Context, eventID, userID, by uuid.UUID) error {
+	// A person who became staff after they registered (a grant, their own or a group's) is not approved as a participant.
+	staff, err := u.isEventStaff(ctx, eventID, userID)
+	if err != nil {
+		return err
+	}
+	if staff {
+		return participantModel.ErrStaffCannotParticipate.Err()
+	}
 	if err := u.decideParticipantWithSignal(ctx, eventID, userID, by, signalModel.TypeParticipantApprovalRegistrationApproved, true, func(p *participantModel.Participant, now time.Time) error {
 		if p.Invited {
 			return participantModel.ErrInvitationRequired.Err()

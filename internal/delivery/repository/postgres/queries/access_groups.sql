@@ -145,8 +145,9 @@ ORDER BY lower(g.name);
 -- name: AccessEventExists :one
 SELECT EXISTS (SELECT 1 FROM events WHERE id = $1)::boolean;
 
--- name: AccessUserExists :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND deleted_at IS NULL)::boolean;
+-- name: AccessUserRole :one
+-- The stored role of an active person (no row: not found or cannot hold access).
+SELECT role::text AS role FROM users WHERE id = $1 AND status = 'active' AND deleted_at IS NULL;
 
 -- name: InsertAccessGroupLog :exec
 INSERT INTO access_grant_log (actor_id, action, scope_type, event_id, subject_type, subject_id, group_id, role_key, reason)

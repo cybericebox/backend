@@ -59,19 +59,19 @@ func (mr *MockQuerierMockRecorder) AccessEventExists(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccessEventExists", reflect.TypeOf((*MockQuerier)(nil).AccessEventExists), ctx, id)
 }
 
-// AccessUserExists mocks base method.
-func (m *MockQuerier) AccessUserExists(ctx context.Context, id uuid.UUID) (bool, error) {
+// AccessUserRole mocks base method.
+func (m *MockQuerier) AccessUserRole(ctx context.Context, id uuid.UUID) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AccessUserExists", ctx, id)
-	ret0, _ := ret[0].(bool)
+	ret := m.ctrl.Call(m, "AccessUserRole", ctx, id)
+	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// AccessUserExists indicates an expected call of AccessUserExists.
-func (mr *MockQuerierMockRecorder) AccessUserExists(ctx, id any) *gomock.Call {
+// AccessUserRole indicates an expected call of AccessUserRole.
+func (mr *MockQuerierMockRecorder) AccessUserRole(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccessUserExists", reflect.TypeOf((*MockQuerier)(nil).AccessUserExists), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccessUserRole", reflect.TypeOf((*MockQuerier)(nil).AccessUserRole), ctx, id)
 }
 
 // AddAccessGroupMember mocks base method.
