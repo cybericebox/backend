@@ -427,9 +427,9 @@ type (
 		// MaxBodyBytes caps every request body; an upload route states its own larger cap.
 		MaxBodyBytes int64 `env:"MAX_REQUEST_BODY_BYTES" envDefault:"10485760"`
 		// ClientIPTrust (CLIENT_IP_TRUST) lists the rules "who -> header" that say when a forwarding header gives the
-		// client address: see clientaddr.Parse. The default is clientaddr.DefaultTrust (a verified client certificate
-		// -> CF-Connecting-IP); "none" trusts no header.
-		ClientIPTrust string `env:"CLIENT_IP_TRUST" envDefault:"cert -> CF-Connecting-IP"`
+		// client address: see clientaddr.Parse. Empty means clientaddr.DefaultTrust (a verified client certificate
+		// -> CF-Connecting-IP), applied by clientaddr.Parse; "none" trusts no header.
+		ClientIPTrust string `env:"CLIENT_IP_TRUST"`
 	}
 
 	HTTPServerConfig struct {

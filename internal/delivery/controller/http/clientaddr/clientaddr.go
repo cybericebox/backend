@@ -60,16 +60,6 @@ func NewContext(ctx context.Context, p *Policy) context.Context {
 	return context.WithValue(ctx, policyKey{}, p)
 }
 
-var defaultPolicy = mustParse(DefaultTrust)
-
-func mustParse(s string) *Policy {
-	p, err := parseRules(s)
-	if err != nil {
-		panic(err)
-	}
-	return p
-}
-
 // Parse reads the CLIENT_IP_TRUST setting: rules separated by ";", each "who -> header".
 //
 //	who:    cert                      a verified client certificate (any CA of the client CA bundle)
@@ -144,6 +134,9 @@ func parseRule(s string) (rule, error) {
 			prefix, err := parsePrefix(strings.TrimSpace(c))
 			if err != nil {
 				return rule{}, err
+			}
+			if prefix.Bits() == 0 && r.header != ForwardedFor {
+				return rule{}, fmt.Errorf("cidr %q matches every peer, so any client could choose its address with %s: allowed only with %s", prefix, r.header, ForwardedFor)
 			}
 			r.cidrs = append(r.cidrs, prefix)
 		}
@@ -278,17 +271,14 @@ func forwardedFor(lines []string, trusted []netip.Prefix) (string, bool) {
 }
 
 // FromRequest is the address a request comes from, as a bare canonical address (IPv4-mapped IPv6 unmapped), or
-// "" when it is not an IP address. It applies the policy carried by the request's context (NewContext), or
-// DefaultTrust when there is none.
+// "" when it is not an IP address. It applies the policy carried by the request's context (NewContext); with
+// none it trusts no header and gives the peer (the default lives only in Parse("")).
 func FromRequest(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
 	p, _ := r.Context().Value(policyKey{}).(*Policy)
-	if p == nil {
-		p = defaultPolicy
-	}
-	return p.FromRequest(r)
+	return p.FromRequest(r) // no policy in the context: fail closed, the peer only
 }
 
 // FromRequest applies p; a nil p trusts nothing. The certificate state is the request's own TLS session, so it

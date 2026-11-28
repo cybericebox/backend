@@ -176,10 +176,19 @@ func TestNilPolicyAndContextDefault(t *testing.T) {
 	if got := p.FromRequest(nil); got != "" {
 		t.Errorf("nil request: %q", got)
 	}
-	// a nil policy in the context falls back to the default
+	// no policy, or a nil one, in the context fails closed
+	if got := clientaddr.FromRequest(req); got != "10.0.0.5" {
+		t.Errorf("no policy in context: %q", got)
+	}
 	req = req.WithContext(clientaddr.NewContext(context.Background(), nil))
-	if got := clientaddr.FromRequest(req); got != "198.51.100.7" {
+	if got := clientaddr.FromRequest(req); got != "10.0.0.5" {
 		t.Errorf("nil policy in context: %q", got)
+	}
+	// the default is what Parse("") gives
+	def, _ := clientaddr.Parse("")
+	req = req.WithContext(clientaddr.NewContext(context.Background(), def))
+	if got := clientaddr.FromRequest(req); got != "198.51.100.7" {
+		t.Errorf("default policy in context: %q", got)
 	}
 	// "none" in the context turns the default off
 	none, _ := clientaddr.Parse("none")
@@ -205,6 +214,10 @@ func TestParseRejects(t *testing.T) {
 		{"cert:sha256:zz -> CF-Connecting-IP", "64 hex"},
 		{"cert:subject: -> CF-Connecting-IP", "subject"},
 		{"cert -> CF-Connecting-IP;", "empty rule"},
+		{"cidr:0.0.0.0/0 -> X-Real-IP", "every peer"},
+		{"cidr:::/0 -> CF-Connecting-IP", "every peer"},
+		{"cidr:10.0.0.0/8,0.0.0.0/0 -> X-Real-IP", "every peer"},
+		{"cidr:::ffff:0.0.0.0/96 -> X-Real-IP", "every peer"},
 		{"cert -> CF-Connecting-IP;; cert -> X-Real-IP", "empty rule"},
 	}
 	for _, c := range cases {
@@ -213,7 +226,7 @@ func TestParseRejects(t *testing.T) {
 			t.Errorf("%q: want error containing %q, got %v", c.setting, c.want, err)
 		}
 	}
-	for _, ok := range []string{"", "  ", "none", clientaddr.DefaultTrust, "cert -> cf-connecting-ip", "cidr:10.0.0.0/8,fd00::/8 -> X-Forwarded-For; cert -> CF-Connecting-IP"} {
+	for _, ok := range []string{"", "  ", "none", clientaddr.DefaultTrust, "cert -> cf-connecting-ip", "cidr:0.0.0.0/0 -> X-Forwarded-For", "cidr:::/0 -> X-Forwarded-For", "cidr:10.0.0.0/8,fd00::/8 -> X-Forwarded-For; cert -> CF-Connecting-IP"} {
 		if _, err := clientaddr.Parse(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
