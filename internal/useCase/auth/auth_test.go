@@ -147,6 +147,26 @@ func TestSignIn_LogsEveryAttemptWithTheClientAddress(t *testing.T) {
 	}
 }
 
+func TestSignIn_AttemptLogRunsThroughTheAsyncHook(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := postgresMocks.NewMockQuerier(ctrl)
+	var queued []func()
+	uc := auth.NewAuthUseCase(auth.Dependencies{
+		Repo: repo, Password: password.New(password.Config{HashCost: 4}),
+		Token:      token.MustNew(token.Config{TokenSignature: "test-signing-key-that-is-long-enough"}),
+		Config:     config.AuthConfig{SessionIdleTTL: time.Hour, Hosts: testHosts("test")},
+		Sessions:   testSessions(t),
+		AttemptLog: func(f func()) { queued = append(queued, f) },
+	})
+	repo.EXPECT().GetUserByEmail(gomock.Any(), "missing@b.test").Return(postgres.User{}, pgx.ErrNoRows)
+	_, _, _ = uc.SignIn(context.Background(), "missing@b.test", "x", "", authModel.SessionMetadata{})
+	if len(queued) != 1 {
+		t.Fatalf("queued %d writes, want 1 (nothing written before the hook runs)", len(queued))
+	}
+	repo.EXPECT().CreateSignInAttempt(gomock.Any(), gomock.Any()).Return(nil)
+	queued[0]()
+}
+
 func TestSignIn_NoUser_TimingSafe(t *testing.T) {
 	uc, repo, _ := newUC(t)
 	repo.EXPECT().GetUserByEmail(gomock.Any(), "missing@b.test").Return(postgres.User{}, pgx.ErrNoRows)

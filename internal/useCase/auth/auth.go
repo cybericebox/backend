@@ -131,6 +131,8 @@ type AuthUseCase struct {
 	rt                 *session.Runtime
 	inboxRequests      IInboxRequests // nil until wired
 	limits             *authLimits
+	attempts           attemptCoalescer
+	attemptAsync       func(func())
 	background         func(func())
 	delivery           *authDeliveryQueue
 	pendingRevocations *[]sessionRepo.Revoked
@@ -165,6 +167,8 @@ type Dependencies struct {
 	Sessions *session.Runtime
 	// Background is an executor seam for isolated auth tests. Production public mail uses the durable delivery queue; nil runs inline.
 	Background func(func())
+	// AttemptLog runs the write of a sign-in attempt record off the request path (production: a goroutine); nil runs it inline.
+	AttemptLog func(func())
 	// SetupTokens is shared with the event invitations; nil builds one from Repo and Token.
 	SetupTokens *SetupTokenStore
 }
@@ -214,6 +218,7 @@ func NewAuthUseCase(deps Dependencies) *AuthUseCase {
 		rt:                deps.Sessions,
 		limits:            newAuthLimits(),
 		background:        deps.Background,
+		attemptAsync:      deps.AttemptLog,
 	}
 	if rp, err := newWebAuthn(deps.Config.Hosts); err != nil {
 		log.Warn().Err(err).Msg("Passkeys are unavailable: the relying party could not be built")
