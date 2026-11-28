@@ -39,3 +39,19 @@ func TestPrintAdminLinkRefusalPrintsNothing(t *testing.T) {
 		t.Fatalf("want the refusal and empty stdout, got %v %q", err, out.String())
 	}
 }
+
+type fakeFactorResetter struct{ err error }
+
+func (f fakeFactorResetter) ResetSuperAdminSecondFactor(context.Context) error { return f.err }
+
+func TestResetAdminFactorReportsAndRefuses(t *testing.T) {
+	var out bytes.Buffer
+	if err := resetAdminFactor(context.Background(), fakeFactorResetter{}, &out); err != nil || !strings.Contains(out.String(), "enrol a new one") {
+		t.Fatalf("want the confirmation, got %v %q", err, out.String())
+	}
+	out.Reset()
+	err := resetAdminFactor(context.Background(), fakeFactorResetter{err: authUseCase.ErrBreakGlassNotSuperAdmin}, &out)
+	if !errors.Is(err, authUseCase.ErrBreakGlassNotSuperAdmin) || out.Len() != 0 {
+		t.Fatalf("want the refusal and empty stdout, got %v %q", err, out.String())
+	}
+}

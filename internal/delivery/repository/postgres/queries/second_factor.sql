@@ -159,3 +159,78 @@ SELECT EXISTS (SELECT 1 FROM user_totp) AS present;
 SELECT step_up_at, step_up_method
 FROM sessions
 WHERE id = $1;
+
+-- name: InsertFactorJournal :exec
+INSERT INTO factor_journal (user_id, action, at, reason)
+VALUES (sqlc.arg(user_id), sqlc.arg(action), sqlc.arg(at), sqlc.arg(reason));
+
+-- name: PutSecondFactorPending :execrows
+-- Holds the first factor of the person for the confirmation from the mailbox, replacing an older one. The mail counter
+-- and the time of the last mail belong to the person, not to the row: while the older pending factor has not expired,
+-- a restart carries them over (this very mail counts) and is refused (no row) when the last mail is newer than
+-- sent_not_after or max_sends mails went already; only an expired one starts the count again.
+INSERT INTO second_factor_pending (user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at, sends)
+VALUES (sqlc.arg(user_id), sqlc.arg(session_id), sqlc.arg(kind), sqlc.arg(payload), sqlc.arg(token_hash), sqlc.arg(now)::timestamptz, sqlc.arg(expires_at), sqlc.arg(now)::timestamptz, 1)
+ON CONFLICT (user_id) DO UPDATE
+    SET session_id   = EXCLUDED.session_id,
+        kind         = EXCLUDED.kind,
+        payload      = EXCLUDED.payload,
+        token_hash   = EXCLUDED.token_hash,
+        created_at   = EXCLUDED.created_at,
+        expires_at   = EXCLUDED.expires_at,
+        last_sent_at = EXCLUDED.last_sent_at,
+        sends        = CASE WHEN second_factor_pending.expires_at > sqlc.arg(now)::timestamptz
+                                THEN second_factor_pending.sends + 1 ELSE 1 END
+WHERE second_factor_pending.expires_at <= sqlc.arg(now)::timestamptz
+   OR (second_factor_pending.sends < sqlc.arg(max_sends)::integer
+    AND second_factor_pending.last_sent_at <= sqlc.arg(sent_not_after)::timestamptz);
+
+-- name: CountSecondFactorStart :execrows
+-- Counts one start of the enrolment of a first factor in the hour of the person. No row when max_starts starts were
+-- made already in the window that is still open (window_secs long).
+INSERT INTO second_factor_starts (user_id, window_start, starts)
+VALUES (sqlc.arg(user_id), sqlc.arg(now)::timestamptz, 1)
+ON CONFLICT (user_id) DO UPDATE
+    SET window_start = CASE WHEN second_factor_starts.window_start <= sqlc.arg(now)::timestamptz - make_interval(secs => sqlc.arg(window_secs)::float8)
+                                THEN sqlc.arg(now)::timestamptz ELSE second_factor_starts.window_start END,
+        starts       = CASE WHEN second_factor_starts.window_start <= sqlc.arg(now)::timestamptz - make_interval(secs => sqlc.arg(window_secs)::float8)
+                                THEN 1 ELSE second_factor_starts.starts + 1 END
+WHERE second_factor_starts.window_start <= sqlc.arg(now)::timestamptz - make_interval(secs => sqlc.arg(window_secs)::float8)
+   OR second_factor_starts.starts < sqlc.arg(max_starts)::integer;
+
+-- name: GetSecondFactorStarts :one
+SELECT *
+FROM second_factor_starts
+WHERE user_id = $1;
+
+-- name: GetSecondFactorPending :one
+SELECT *
+FROM second_factor_pending
+WHERE user_id = $1;
+
+-- name: ClaimSecondFactorPending :one
+-- Takes the pending factor for good (single use): only for the session and the token it was made for, and while it lives.
+DELETE
+FROM second_factor_pending
+WHERE user_id = sqlc.arg(user_id)
+  AND session_id = sqlc.arg(session_id)
+  AND token_hash = sqlc.arg(token_hash)
+  AND expires_at > sqlc.arg(now)
+RETURNING *;
+
+-- name: RenewSecondFactorPending :execrows
+-- A new link for the same pending factor: a new token, a new lifetime, one more mail counted.
+UPDATE second_factor_pending
+SET token_hash   = sqlc.arg(token_hash),
+    expires_at   = sqlc.arg(expires_at),
+    last_sent_at = sqlc.arg(now),
+    sends        = sends + 1
+WHERE user_id = sqlc.arg(user_id)
+  AND session_id = sqlc.arg(session_id)
+  AND last_sent_at <= sqlc.arg(sent_not_after)
+  AND sends < sqlc.arg(max_sends)::integer;
+
+-- name: DeleteSecondFactorPending :exec
+DELETE
+FROM second_factor_pending
+WHERE user_id = $1;

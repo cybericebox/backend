@@ -76,8 +76,50 @@ type Status struct {
 	RecoveryCodesLeft int
 	// HasSecondFactor is true with a confirmed authenticator app or a passkey.
 	HasSecondFactor bool
+	// HasPassword is true when the account has a password (the enrolment asks for it only then).
+	HasPassword bool
+	// Pending is the first factor of this session that waits for the confirmation from the mailbox; nil when none.
+	Pending *Pending
+	// EnrolmentRequired is true for an account that must have a second factor (a platform super administrator) and has
+	// none yet: the session can do nothing but enrol one (ErrSecondFactorEnrolmentRequired).
+	EnrolmentRequired bool
 	// StepUp is the last confirmation of the current session; nil when there is none.
 	StepUp *StepUp
+}
+
+// SecondFactorConfirmTTL is how long the mailbox confirmation link of a first factor works.
+const SecondFactorConfirmTTL = 15 * time.Minute
+
+// The resend rules of the confirmation mail: this long between two mails, and this many mails per pending factor.
+const (
+	ConfirmResendInterval = time.Minute
+	ConfirmMaxSends       = 5
+)
+
+// The mail budget of a person across restarts of the enrolment: the counter of mails and the time of the last mail
+// carry over to a new pending factor while the older one has not expired, and at most ConfirmMaxStarts enrolments may
+// be started per ConfirmStartsWindow (counted in the database, so it holds across replicas and restarts).
+const (
+	ConfirmMaxStarts    = 5
+	ConfirmStartsWindow = time.Hour
+)
+
+// The kinds of a first factor that waits for the mailbox confirmation.
+const (
+	PendingTOTP    = "totp"
+	PendingPasskey = "passkey"
+)
+
+// Pending describes the first factor of a session that waits for the confirmation from the mailbox of the account.
+type Pending struct {
+	// Kind is PendingTOTP or PendingPasskey.
+	Kind string
+	// Email is the address the link went to, partly hidden (a***@example.org).
+	Email string
+	// ExpiresAt is when the current link stops working.
+	ExpiresAt time.Time
+	// ResendAvailableAt is when a new link may be asked for; the zero time when the resend limit is used up.
+	ResendAvailableAt time.Time
 }
 
 // JournalAction is an account-security event the grant journal records (access_grant_log.action).
@@ -92,6 +134,10 @@ const (
 	ActionTOTPRemoved      JournalAction = "factor.totp-removed"
 	ActionPasskeyAdded     JournalAction = "factor.passkey-added"
 	ActionPasskeyRemoved   JournalAction = "factor.passkey-removed"
+	// ActionBreakGlassReset is written when the operator command removed every factor of the super administrator.
+	ActionBreakGlassReset JournalAction = "factor.break-glass-reset"
+	// ActionConfirmationSent is written when the mailbox confirmation of a first factor was mailed (or mailed again).
+	ActionConfirmationSent JournalAction = "factor.confirmation-sent"
 	// ActionStepUp is a confirmation of a session; the reason names the method.
 	ActionStepUp JournalAction = "factor.step-up"
 )

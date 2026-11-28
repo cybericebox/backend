@@ -24,6 +24,14 @@ type Queries interface {
 	RefundUserTOTPAttempt(ctx context.Context, arg postgres.RefundUserTOTPAttemptParams) error
 	ClearUserStepUps(ctx context.Context, userID uuid.UUID) (int64, error)
 	LockUserForFactorChange(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	InsertFactorJournal(ctx context.Context, arg postgres.InsertFactorJournalParams) error
+	PutSecondFactorPending(ctx context.Context, arg postgres.PutSecondFactorPendingParams) (int64, error)
+	CountSecondFactorStart(ctx context.Context, arg postgres.CountSecondFactorStartParams) (int64, error)
+	GetSecondFactorStarts(ctx context.Context, userID uuid.UUID) (postgres.SecondFactorStart, error)
+	GetSecondFactorPending(ctx context.Context, userID uuid.UUID) (postgres.SecondFactorPending, error)
+	ClaimSecondFactorPending(ctx context.Context, arg postgres.ClaimSecondFactorPendingParams) (postgres.SecondFactorPending, error)
+	RenewSecondFactorPending(ctx context.Context, arg postgres.RenewSecondFactorPendingParams) (int64, error)
+	DeleteSecondFactorPending(ctx context.Context, userID uuid.UUID) error
 	UserTOTPExists(ctx context.Context) (bool, error)
 	DeleteUserTOTP(ctx context.Context, arg postgres.DeleteUserTOTPParams) (int64, error)
 	ReplaceUserRecoveryCodes(ctx context.Context, arg postgres.ReplaceUserRecoveryCodesParams) (int64, error)
@@ -163,6 +171,14 @@ func (r *Repository) LockUser(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
+// RecordFactorEvent stores one factor.* event in factor_journal (the use case's IFactorJournal). In a transaction it
+// commits or rolls back with the change.
+func (r *Repository) RecordFactorEvent(ctx context.Context, e secondFactorModel.JournalEvent) error {
+	return r.q.InsertFactorJournal(ctx, postgres.InsertFactorJournalParams{
+		UserID: e.UserID, Action: string(e.Action), At: e.At, Reason: e.Reason,
+	})
+}
+
 // AnyTOTP reports whether any authenticator secret is stored (the start-up check of the platform key).
 func (r *Repository) AnyTOTP(ctx context.Context) (bool, error) { return r.q.UserTOTPExists(ctx) }
 
@@ -205,4 +221,94 @@ func (r *Repository) StepUp(ctx context.Context, sessionID uuid.UUID) (secondFac
 		return secondFactorModel.StepUp{}, err
 	}
 	return secondFactorModel.StepUp{At: row.StepUpAt.Time, Method: secondFactorModel.Method(row.StepUpMethod.String)}, nil
+}
+
+// Pending is a first factor that waits for the confirmation from the mailbox of the account.
+type Pending struct {
+	UserID, SessionID uuid.UUID
+	// Kind is secondFactorModel.PendingTOTP or PendingPasskey; Payload is what the confirmation applies.
+	Kind                             string
+	Payload                          []byte
+	TokenHash                        string
+	CreatedAt, ExpiresAt, LastSentAt time.Time
+	Sends                            int
+}
+
+func pendingOf(row postgres.SecondFactorPending) Pending {
+	return Pending{
+		UserID: row.UserID, SessionID: row.SessionID, Kind: row.Kind, Payload: row.Payload, TokenHash: row.TokenHash,
+		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, LastSentAt: row.LastSentAt, Sends: int(row.Sends),
+	}
+}
+
+// PutPending holds the first factor of the person, replacing an older one; this mail is counted. While the older one
+// has not expired its mail counter and last-mail time carry over: false (nothing stored) when the last mail is newer than
+// sentNotAfter or maxSends mails went already.
+func (r *Repository) PutPending(ctx context.Context, p Pending, now, sentNotAfter time.Time, maxSends int) (bool, error) {
+	n, err := r.q.PutSecondFactorPending(ctx, postgres.PutSecondFactorPendingParams{
+		UserID: p.UserID, SessionID: p.SessionID, Kind: p.Kind, Payload: p.Payload, TokenHash: p.TokenHash,
+		Now: now, ExpiresAt: p.ExpiresAt, SentNotAfter: sentNotAfter, MaxSends: int32(maxSends), //nolint:gosec // a small constant
+	})
+	return n == 1, err
+}
+
+// CountStart counts one start of the enrolment of the person in the open window; false when maxStarts were made already.
+func (r *Repository) CountStart(ctx context.Context, userID uuid.UUID, now time.Time, window time.Duration, maxStarts int) (bool, error) {
+	n, err := r.q.CountSecondFactorStart(ctx, postgres.CountSecondFactorStartParams{
+		UserID: userID, Now: now, WindowSecs: window.Seconds(), MaxStarts: int32(maxStarts), //nolint:gosec // a small constant
+	})
+	return n == 1, err
+}
+
+// StartsWindowOpened returns when the open window of starts of the person began; found is false when there is none.
+func (r *Repository) StartsWindowOpened(ctx context.Context, userID uuid.UUID) (at time.Time, found bool, err error) {
+	row, err := r.q.GetSecondFactorStarts(ctx, userID)
+	if repositoryTools.IsObjectNotFoundError(err) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return row.WindowStart, true, nil
+}
+
+// GetPending returns the pending factor of the person; found is false when there is none.
+func (r *Repository) GetPending(ctx context.Context, userID uuid.UUID) (p Pending, found bool, err error) {
+	row, err := r.q.GetSecondFactorPending(ctx, userID)
+	if repositoryTools.IsObjectNotFoundError(err) {
+		return Pending{}, false, nil
+	}
+	if err != nil {
+		return Pending{}, false, err
+	}
+	return pendingOf(row), true, nil
+}
+
+// ClaimPending takes the pending factor for good; found is false for another session, another token or an expired one.
+func (r *Repository) ClaimPending(ctx context.Context, userID, sessionID uuid.UUID, tokenHash string, now time.Time) (p Pending, found bool, err error) {
+	row, err := r.q.ClaimSecondFactorPending(ctx, postgres.ClaimSecondFactorPendingParams{
+		UserID: userID, SessionID: sessionID, TokenHash: tokenHash, Now: now,
+	})
+	if repositoryTools.IsObjectNotFoundError(err) {
+		return Pending{}, false, nil
+	}
+	if err != nil {
+		return Pending{}, false, err
+	}
+	return pendingOf(row), true, nil
+}
+
+// RenewPending gives the pending factor a new token and lifetime (a resent mail); false when it is gone, the last mail
+// is newer than sentNotAfter or maxSends mails went already.
+func (r *Repository) RenewPending(ctx context.Context, userID, sessionID uuid.UUID, tokenHash string, expiresAt, now, sentNotAfter time.Time, maxSends int) (bool, error) {
+	n, err := r.q.RenewSecondFactorPending(ctx, postgres.RenewSecondFactorPendingParams{
+		UserID: userID, SessionID: sessionID, TokenHash: tokenHash, ExpiresAt: expiresAt, Now: now,
+		SentNotAfter: sentNotAfter, MaxSends: int32(maxSends), //nolint:gosec // a small constant
+	})
+	return n == 1, err
+}
+
+// DeletePending drops the pending factor of the person, if any.
+func (r *Repository) DeletePending(ctx context.Context, userID uuid.UUID) error {
+	return r.q.DeleteSecondFactorPending(ctx, userID)
 }

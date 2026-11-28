@@ -1,6 +1,8 @@
 package secondFactorModel
 
 import (
+	"net/http"
+
 	"github.com/cybericebox/backend/pkg/err"
 
 	"github.com/cybericebox/backend/internal/model"
@@ -8,7 +10,7 @@ import (
 
 // Error-code convention: see internal/model/auth/errors.go. Enforced by `mise run lint:errors`.
 //
-// SecondFactorObjectCode — next free detail code: 12.
+// SecondFactorObjectCode — next free detail code: 17.
 //
 //nolint:gochecknoglobals,mnd // the error registry: one var per code, parsed by tools/errorcatalog
 var (
@@ -51,4 +53,30 @@ var (
 	// does not count as a failure; the person waits for the next code.
 	ErrTOTPCodeUsed = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
 			WithMessage("This code was already used, wait for the next one").WithDetailCode(11)
+	// ErrSecondFactorEnrolmentRequired (HTTP 403): the platform super administrator has no passkey or authenticator app
+	// yet. The session exists but does nothing except enrol one (GET /auth/second-factor, the passkey and authenticator
+	// enrolment routes, GET /auth/me, sign-out); every other route answers this until the first factor is confirmed.
+	// multi-site: every gated route returns it.
+	ErrSecondFactorEnrolmentRequired = err.ErrForbidden.WithObjectCode(model.SecondFactorObjectCode).
+						WithMessage("Set up a passkey or an authenticator app to continue").WithDetailCode(12)
+	// ErrSecondFactorConfirmInvalid (category A, HTTP 400): the confirmation link is wrong, already used, belongs to
+	// another session or to a factor that was replaced. The client sends the person back to the enrolment.
+	ErrSecondFactorConfirmInvalid = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("This confirmation link is not valid").WithDetailCode(13)
+	// ErrSecondFactorConfirmExpired (HTTP 400): the link is older than SecondFactorConfirmTTL. The client offers a new
+	// link (POST /auth/second-factor/resend).
+	ErrSecondFactorConfirmExpired = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("This confirmation link has expired").WithDetailCode(14)
+	// ErrSecondFactorNoPending (HTTP 400): this session has no first factor waiting for the mailbox confirmation (never
+	// started, confirmed already, or started on another session). The client starts the enrolment again.
+	ErrSecondFactorNoPending = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("Nothing is waiting for confirmation").WithDetailCode(15)
+	// ErrSecondFactorMailLimit (HTTP 429): the confirmation mails of this person are used up: ConfirmMaxSends for the
+	// pending factor (resend), or ConfirmMaxStarts starts of the enrolment in ConfirmStartsWindow. Unlike
+	// ErrAuthTooManyRequests it is not a short wait: the Retry-After detail says when a new setup may start (when
+	// the current link expires, or when the window of starts ends). The client tells the person to start the setup
+	// again later.
+	ErrSecondFactorMailLimit = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("Mail limit reached, restart the setup later").WithDetailCode(16).
+					WithHTTPCode(http.StatusTooManyRequests)
 )

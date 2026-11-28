@@ -2778,6 +2778,7 @@ const docTemplate = `{
         },
         "/auth/passkeys/registration/finish": {
             "post": {
+                "description": "As the first second factor of the account it also returns RecoveryCodes (10 one-time codes, shown once). For a platform super administrator the first factor is held instead (Pending) until the link mailed to the account is followed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2811,7 +2812,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.passkeyResponse"
+                                            "$ref": "#/definitions/auth.passkeyRegistrationResponse"
                                         }
                                     }
                                 }
@@ -3195,6 +3196,102 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/second-factor/confirm": {
+            "post": {
+                "description": "Works once, on the session that started the enrolment, within 15 minutes of the mail. Activates the factor and issues the 10 recovery codes, shown once. Errors: SECOND_FACTOR 13 (link not valid), 14 (link expired, ask POST /auth/second-factor/resend), 5 (authenticator setup replaced, start again).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Confirm the first second factor with the link mailed to the account (super administrator)",
+                "parameters": [
+                    {
+                        "description": "the token of the link",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.secondFactorConfirmRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/auth.secondFactorConfirmResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/second-factor/resend": {
+            "post": {
+                "description": "At least 1 minute between two mails (429 AUTH 28 with RetryAfterSeconds) and at most 5 mails per pending factor; after the fifth, 429 SECOND_FACTOR 16 (mail limit reached: a new setup may start when RetryAfterSeconds have passed, that is when the current link expires). Starting the enrolment again does not reset the count while the pending factor lives, and at most 5 enrolments may be started per hour (the same SECOND_FACTOR 16). 400 SECOND_FACTOR 15 when this session has nothing pending.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Mail a new confirmation link for the pending first factor (the old link stops working)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/auth.secondFactorResendResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -3748,6 +3845,7 @@ const docTemplate = `{
         },
         "/auth/totp/finish": {
             "post": {
+                "description": "For a platform super administrator the first factor is held instead (Pending, no codes) until the link mailed to the account is followed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3781,7 +3879,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.recoveryCodesResponse"
+                                            "$ref": "#/definitions/auth.totpFinishResponse"
                                         }
                                     }
                                 }
@@ -30894,6 +30992,59 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.passkeyRegistrationResponse": {
+            "type": "object",
+            "properties": {
+                "AAGUID": {
+                    "type": "string"
+                },
+                "BackedUp": {
+                    "type": "boolean"
+                },
+                "BackupEligible": {
+                    "type": "boolean"
+                },
+                "Compromised": {
+                    "description": "Compromised is true once the key's counter went backwards; CompromisedAt says when. Such a key cannot sign in.",
+                    "type": "boolean"
+                },
+                "CompromisedAt": {
+                    "type": "string"
+                },
+                "CreatedAt": {
+                    "type": "string"
+                },
+                "ID": {
+                    "type": "string"
+                },
+                "LastUsedAt": {
+                    "type": "string"
+                },
+                "Name": {
+                    "type": "string"
+                },
+                "Pending": {
+                    "description": "Pending is set instead of RecoveryCodes when the passkey is the first factor of a super administrator: it is\nstored only after the link mailed to the account is followed (POST /auth/second-factor/confirm).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/auth.pendingResponse"
+                        }
+                    ]
+                },
+                "RecoveryCodes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "Transports": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "auth.passkeyResponse": {
             "type": "object",
             "properties": {
@@ -30977,6 +31128,27 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.pendingResponse": {
+            "type": "object",
+            "properties": {
+                "Email": {
+                    "description": "Email is the address the link went to, partly hidden.",
+                    "type": "string"
+                },
+                "ExpiresAt": {
+                    "description": "ExpiresAt is when the current link stops working (POST /auth/second-factor/resend sends a new one).",
+                    "type": "string"
+                },
+                "Kind": {
+                    "description": "Kind is \"totp\" or \"passkey\".",
+                    "type": "string"
+                },
+                "ResendAvailableAt": {
+                    "description": "ResendAvailableAt is when a new link may be asked for; null when the limit of mails is used up.",
+                    "type": "string"
+                }
+            }
+        },
         "auth.reauthRequest": {
             "type": "object",
             "properties": {
@@ -31052,14 +31224,63 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.secondFactorConfirmRequest": {
+            "type": "object",
+            "properties": {
+                "Token": {
+                    "description": "Token is the token of the link mailed to the account (the token query parameter of /confirm-second-factor/).",
+                    "type": "string"
+                }
+            }
+        },
+        "auth.secondFactorConfirmResponse": {
+            "type": "object",
+            "properties": {
+                "Kind": {
+                    "description": "Kind is \"totp\" or \"passkey\": the factor that is now active.",
+                    "type": "string"
+                },
+                "RecoveryCodes": {
+                    "description": "RecoveryCodes are shown this once.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "auth.secondFactorResendResponse": {
+            "type": "object",
+            "properties": {
+                "Pending": {
+                    "$ref": "#/definitions/auth.pendingResponse"
+                }
+            }
+        },
         "auth.secondFactorStatusResponse": {
             "type": "object",
             "properties": {
+                "EnrolmentRequired": {
+                    "description": "EnrolmentRequired: the account (a platform super administrator) must set up a passkey or an authenticator app and\nhas none; until then every other route answers 403 SECOND_FACTOR_ENROLMENT_REQUIRED.",
+                    "type": "boolean"
+                },
+                "HasPassword": {
+                    "description": "HasPassword: the account has a password, so the enrolment asks for it (otherwise a recent sign-in counts).",
+                    "type": "boolean"
+                },
                 "HasSecondFactor": {
                     "type": "boolean"
                 },
                 "Passkeys": {
                     "type": "integer"
+                },
+                "Pending": {
+                    "description": "Pending is the first factor of this session that waits for the confirmation from the mailbox; null when none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/auth.pendingResponse"
+                        }
+                    ]
                 },
                 "RecoveryCodesLeft": {
                     "type": "integer"
@@ -31206,6 +31427,26 @@ const docTemplate = `{
             "properties": {
                 "Code": {
                     "type": "string"
+                }
+            }
+        },
+        "auth.totpFinishResponse": {
+            "type": "object",
+            "properties": {
+                "Pending": {
+                    "description": "Pending is set when the authenticator is the first factor of a super administrator: it counts only after the\nlink mailed to the account is followed (POST /auth/second-factor/confirm); null otherwise.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/auth.pendingResponse"
+                        }
+                    ]
+                },
+                "RecoveryCodes": {
+                    "description": "RecoveryCodes are shown this once; empty while the factor waits for the mailbox confirmation.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

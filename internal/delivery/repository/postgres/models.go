@@ -1264,6 +1264,24 @@ type ResourceTestLabHold struct {
 	GroupName          string        `json:"group_name"`
 }
 
+type SecondFactorPending struct {
+	UserID     uuid.UUID `json:"user_id"`
+	SessionID  uuid.UUID `json:"session_id"`
+	Kind       string    `json:"kind"`
+	Payload    []byte    `json:"payload"`
+	TokenHash  string    `json:"token_hash"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	LastSentAt time.Time `json:"last_sent_at"`
+	Sends      int32     `json:"sends"`
+}
+
+type SecondFactorStart struct {
+	UserID      uuid.UUID `json:"user_id"`
+	WindowStart time.Time `json:"window_start"`
+	Starts      int32     `json:"starts"`
+}
+
 type Session struct {
 	ID           uuid.UUID          `json:"id"`
 	UserID       uuid.UUID          `json:"user_id"`

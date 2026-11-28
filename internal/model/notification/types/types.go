@@ -26,6 +26,14 @@ const (
 	NotificationTypeGoogleLinkCode NotificationType = "google_link_code"
 	// NotificationTypeRecoveryCodeUsed is the security notice that a recovery code signed in to the account.
 	NotificationTypeRecoveryCodeUsed NotificationType = "recovery_code_used"
+	// NotificationTypeSecondFactorConfirmation carries the one-time link that confirms the first second factor of a
+	// platform super administrator from the mailbox of the account.
+	NotificationTypeSecondFactorConfirmation NotificationType = "second_factor_confirmation"
+	// NotificationTypeSecondFactorAdded, ...Removed and ...Reset are the security notices of a change of the second
+	// factor: a factor was added, a factor was removed, the operator reset every factor (break-glass).
+	NotificationTypeSecondFactorAdded   NotificationType = "second_factor_added"
+	NotificationTypeSecondFactorRemoved NotificationType = "second_factor_removed"
+	NotificationTypeSecondFactorReset   NotificationType = "second_factor_reset"
 	// NotificationTypeAccountInactivityWarning warns an inactive account's
 	// owner before the retention job deletes the account.
 	NotificationTypeAccountInactivityWarning NotificationType = "account_inactivity_warning"

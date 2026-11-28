@@ -136,14 +136,16 @@ type (
 			userID uuid.UUID,
 			ceremonyID, name string,
 			credential []byte,
-		) (passkeyModel.Passkey, error)
+		) (passkeyModel.Passkey, []string, *secondFactorModel.Pending, error)
 		ListPasskeys(ctx context.Context, userID uuid.UUID) ([]passkeyModel.Passkey, error)
 		RemovePasskey(ctx context.Context, userID, passkeyID uuid.UUID, currentPassword string) error
 
 		// second factor and step-up (access-control design §6.6)
 		SecondFactorStatus(ctx context.Context, userID uuid.UUID) (secondFactorModel.Status, error)
 		BeginTOTPEnrolment(ctx context.Context, userID uuid.UUID, currentPassword string) (authUseCase.TOTPEnrolment, error)
-		FinishTOTPEnrolment(ctx context.Context, userID uuid.UUID, code string) ([]string, error)
+		FinishTOTPEnrolment(ctx context.Context, userID uuid.UUID, code string) ([]string, *secondFactorModel.Pending, error)
+		ConfirmSecondFactor(ctx context.Context, userID uuid.UUID, token string) (authUseCase.ConfirmedFactor, error)
+		ResendSecondFactorConfirmation(ctx context.Context, userID uuid.UUID) (*secondFactorModel.Pending, error)
 		RemoveTOTP(ctx context.Context, userID uuid.UUID) error
 		RegenerateRecoveryCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
 		BeginPasskeyStepUp(ctx context.Context, userID uuid.UUID) (authUseCase.PasskeyCeremony, error)
@@ -279,6 +281,8 @@ func (h *Handler) Init(public, secured *gin.RouterGroup) {
 	sec.GET("second-factor", own, h.secondFactorStatus)
 	sec.POST("totp/begin", own, selfCheck, h.totpBegin)
 	sec.POST("totp/finish", own, selfCheck, h.totpFinish)
+	sec.POST("second-factor/confirm", own, selfCheck, h.secondFactorConfirm)
+	sec.POST("second-factor/resend", own, selfCheck, h.secondFactorResend)
 	sec.DELETE("totp", own, h.removeTOTP)
 	sec.POST("recovery-codes", own, selfCheck, h.regenerateRecoveryCodes)
 	sec.POST("step-up/passkey/begin", own, selfCheck, h.stepUpPasskeyBegin)

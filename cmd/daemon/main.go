@@ -10,7 +10,7 @@ import (
 	"github.com/cybericebox/backend/internal/useCase/keyrotation"
 )
 
-const usage = "usage: daemon [admin-link | recompute-lab-telemetry <event id or tag> [--force] | erase-lab-telemetry <user id> | keys status [--strict] | keys check [<family> <key id>] | keys reencrypt <family> [--dry-run] [--yes] [--expect-key <id>]]"
+const usage = "usage: daemon [admin-link | admin-reset-factor | recompute-lab-telemetry <event id or tag> [--force] | erase-lab-telemetry <user id> | keys status [--strict] | keys check [<family> <key id>] | keys reencrypt <family> [--dry-run] [--yes] [--expect-key <id>]]"
 
 func main() {
 	args := os.Args[1:]
@@ -26,6 +26,13 @@ func main() {
 		config.SetupLogger(cfg)
 		if err := app.RunAdminLink(context.Background(), cfg, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "admin-link:", err)
+			os.Exit(1)
+		}
+	case len(args) == 1 && args[0] == "admin-reset-factor":
+		cfg := config.MustGetConfig()
+		config.SetupLogger(cfg)
+		if err := app.RunAdminResetFactor(context.Background(), cfg, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "admin-reset-factor:", err)
 			os.Exit(1)
 		}
 	case (len(args) == 2 || (len(args) == 3 && args[2] == "--force")) && args[0] == "recompute-lab-telemetry":

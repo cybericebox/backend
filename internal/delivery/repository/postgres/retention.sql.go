@@ -1112,6 +1112,55 @@ func (q *Queries) PurgeRolledUpEventLabObservations(ctx context.Context, arg Pur
 	return result.RowsAffected(), nil
 }
 
+const purgeSecondFactorPending = `-- name: PurgeSecondFactorPending :execrows
+DELETE FROM second_factor_pending doomed
+WHERE doomed.user_id IN (SELECT pending.user_id
+                         FROM second_factor_pending pending
+                         WHERE pending.expires_at < $1
+                            OR NOT EXISTS (SELECT 1 FROM sessions sess WHERE sess.id = pending.session_id)
+                         ORDER BY pending.user_id
+                         LIMIT $2)
+`
+
+type PurgeSecondFactorPendingParams struct {
+	ExpiredBefore time.Time `json:"expired_before"`
+	BatchSize     int32     `json:"batch_size"`
+}
+
+// A first factor that waits for the mailbox confirmation is useless once its link expired (kept a grace period for the
+// resend limit of the person), or when the session it was started on is gone: nobody can confirm it any more. The
+// sealed secret or passkey it holds goes with it.
+func (q *Queries) PurgeSecondFactorPending(ctx context.Context, arg PurgeSecondFactorPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeSecondFactorPending, arg.ExpiredBefore, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const purgeSecondFactorStarts = `-- name: PurgeSecondFactorStarts :execrows
+DELETE FROM second_factor_starts doomed
+WHERE doomed.user_id IN (SELECT counted.user_id
+                         FROM second_factor_starts counted
+                         WHERE counted.window_start < $1
+                         ORDER BY counted.user_id
+                         LIMIT $2)
+`
+
+type PurgeSecondFactorStartsParams struct {
+	WindowBefore time.Time `json:"window_before"`
+	BatchSize    int32     `json:"batch_size"`
+}
+
+// The counts of enrolment starts of a window that ended (the window is an hour long) hold nothing worth keeping.
+func (q *Queries) PurgeSecondFactorStarts(ctx context.Context, arg PurgeSecondFactorStartsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeSecondFactorStarts, arg.WindowBefore, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const purgeUnconfirmedAccounts = `-- name: PurgeUnconfirmedAccounts :one
 SELECT purge_unconfirmed_accounts($1::timestamptz, $2::timestamptz, $3::integer)::bigint AS purged
 `
