@@ -1,3 +1,6 @@
+DROP TRIGGER IF EXISTS event_access_grants_bump_version ON event_access_grants;
+DROP TRIGGER IF EXISTS access_grants_bump_version ON access_grants;
+DROP FUNCTION IF EXISTS access_bump_version();
 DROP TRIGGER IF EXISTS event_managers_access_sync ON event_managers;
 DROP FUNCTION IF EXISTS access_sync_event_manager();
 DROP TRIGGER IF EXISTS users_access_sync ON users;

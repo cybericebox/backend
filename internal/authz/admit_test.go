@@ -55,11 +55,14 @@ func TestAdmit_AnywhereAsksThePlatformOrSomeEvent(t *testing.T) {
 	}
 }
 
-func TestAdmit_RelationLetsTheCallerThroughInconclusively(t *testing.T) {
+func TestAdmit_RelationWithoutAKeyIsInconclusiveAndNeverAllowed(t *testing.T) {
 	d := AnyOf(SourceObject("exercise"), ExercisesUpdate).Or(RelAuthor)
 	adm := admit(t, &fakeStore{}, d, uuid.Nil)
-	if !adm.Allowed || adm.Conclusive {
-		t.Errorf("a relation route admits and says it cannot tell: %+v", adm)
+	if adm.Allowed || adm.Conclusive {
+		t.Errorf("a relation route without a matching key says it cannot tell and does not admit: %+v", adm)
+	}
+	if !adm.Decide(true) || adm.Decide(false) {
+		t.Error("an inconclusive check hands the decision to the gate, both ways")
 	}
 	if adm := admit(t, &fakeStore{platform: []Grant{{Role: CatalogEditor}}}, d, uuid.Nil); !adm.Allowed || !adm.Conclusive {
 		t.Errorf("a key holder is admitted for certain: %+v", adm)
@@ -76,8 +79,28 @@ func TestAdmit_PublicServiceAndBearerNeedNoKeys(t *testing.T) {
 
 func TestAdmit_BadEventIDIsInconclusive(t *testing.T) {
 	adm := admit(t, &fakeStore{}, AnyOf(SourceEventParam("id"), EventRead), uuid.Nil)
-	if !adm.Allowed || adm.Conclusive {
+	if adm.Allowed || adm.Conclusive {
 		t.Errorf("%+v", adm)
+	}
+	if adm.Decide(false) || !adm.Decide(true) {
+		t.Error("the gate decides an inconclusive check")
+	}
+}
+
+func TestAdmit_ConclusiveDecisionIgnoresTheGate(t *testing.T) {
+	if (Admission{Allowed: false, Conclusive: true}).Decide(true) || !(Admission{Allowed: true, Conclusive: true}).Decide(false) {
+		t.Error("a conclusive check decides alone")
+	}
+}
+
+func TestAdmit_EventGrantDoesNotOpenAPlatformScopeRoute(t *testing.T) {
+	d := AnyOf(SourcePlatform, EventParticipantsList)
+	st := &fakeStore{events: map[uuid.UUID][]Grant{evA: {{Role: EventOwner}}}}
+	if adm := admit(t, st, d, evA); adm.Allowed || !adm.Conclusive {
+		t.Errorf("an event owner is refused on a platform-scope route: %+v", adm)
+	}
+	if !admit(t, &fakeStore{platform: []Grant{{Role: AdminViewer}}}, d, evA).Allowed {
+		t.Error("a platform grant holds the event key everywhere")
 	}
 }
 

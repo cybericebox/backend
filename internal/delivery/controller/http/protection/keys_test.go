@@ -162,3 +162,43 @@ func TestKeysMode_ARelationRouteLetsTheCallerThroughToTheUseCase(t *testing.T) {
 		t.Fatalf("no relation and no key: %d, want 403", code)
 	}
 }
+
+func TestKeysMode_InconclusiveChecksFallBackToTheGate(t *testing.T) {
+	relation := authz.AnyOf(authz.SourceObject("exercise"), authz.ExercisesUpdate).Or(authz.RelAuthor)
+	// The gate refuses a plain user: the relation must not widen it.
+	c := &modeCase{mode: "keys", role: rbac.RoleUser, decl: relation, perm: rbac.PermUsersRead, path: "/x"}
+	if code, _ := runMode(t, c); code != http.StatusForbidden || c.ranFor {
+		t.Fatalf("relation, gate refuses: %d ran %v; want 403", code, c.ranFor)
+	}
+	// The gate admits: the use case then checks the relation.
+	c = &modeCase{mode: "keys", role: rbac.RoleAdmin, decl: relation, perm: rbac.PermUsersRead, path: "/x"}
+	if code, _ := runMode(t, c); code != http.StatusOK {
+		t.Fatalf("relation, gate admits: %d; want 200", code)
+	}
+	// An event the path does not name as an id: the gate decides.
+	byPath := authz.AnyOf(authz.SourceEventParam("id"), authz.EventSettingsUpdate)
+	c = &modeCase{mode: "keys", role: rbac.RoleUser, decl: byPath, perm: rbac.PermUsersRead, path: "/events/not-an-id/x"}
+	if code, _ := runMode(t, c); code != http.StatusForbidden || c.ranFor {
+		t.Fatalf("bad event id, gate refuses: %d ran %v; want 403", code, c.ranFor)
+	}
+	c = &modeCase{mode: "keys", role: rbac.RoleAdmin, decl: byPath, perm: rbac.PermUsersRead, path: "/events/not-an-id/x"}
+	if code, _ := runMode(t, c); code != http.StatusOK {
+		t.Fatalf("bad event id, gate admits: %d; want 200", code)
+	}
+}
+
+func TestCompareMode_OnlyADifferenceIsLogged(t *testing.T) {
+	// Both refuse: silent.
+	c := &modeCase{mode: "compare", role: rbac.RoleUser, decl: usersListDecl, perm: rbac.PermUsersRead, path: "/x"}
+	if code, logged := runMode(t, c); code != http.StatusForbidden || logged != "" {
+		t.Fatalf("both refuse: %d %q; want 403 and a quiet log", code, logged)
+	}
+	// An inconclusive check is no disagreement, whatever the gate says.
+	relation := authz.AnyOf(authz.SourceObject("exercise"), authz.ExercisesUpdate).Or(authz.RelAuthor)
+	for _, role := range []rbac.Role{rbac.RoleUser, rbac.RoleAdmin} {
+		c = &modeCase{mode: "compare", role: role, decl: relation, perm: rbac.PermUsersRead, path: "/x"}
+		if _, logged := runMode(t, c); logged != "" {
+			t.Fatalf("inconclusive, role %s: logged %q", role, logged)
+		}
+	}
+}

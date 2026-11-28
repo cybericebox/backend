@@ -53,14 +53,15 @@ func (p *Protection) keyGate(ctx *gin.Context, required rbac.Permission, legacyA
 		return !legacyAllowed, nil
 	}
 	if p.mode == authz.ModeKeys {
-		if !d.Allowed {
-			return true, nil
-		}
-		return false, nil
+		// An inconclusive check (a relation the use case checks, an event the path does not name) falls back to the
+		// gate: it neither widens nor narrows today's answer.
+		return !d.Decide(legacyAllowed), nil
 	}
-	// compare
+	// compare: the gate decides; a disagreement is a conclusive key check that differs from the gate.
 	if !legacyAllowed {
-		p.logDisagreement(ctx, decl, d, false)
+		if d.Conclusive && d.Allowed {
+			p.logDisagreement(ctx, decl, d, false)
+		}
 		return true, nil
 	}
 	return false, func() {

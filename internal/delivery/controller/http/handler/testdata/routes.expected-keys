@@ -114,7 +114,7 @@ DELETE /api/events/:id | keys: events.delete @ event(:id) | data: events.archive
 GET    /api/events/:id | keys: events.read @ event(:id) | data: events.archived.read | A.3 #95
 PUT    /api/events/:id | keys: events.settings.update @ event(:id) | data: - | A.3 #96
 POST   /api/events/:id/archive | keys: events.archive @ event(:id) | data: - | A.3 #97
-GET    /api/events/:id/config | keys: anyOf(events.read,event.settings.read) @ event(:id) | data: - | A.3 #98
+GET    /api/events/:id/config | keys: anyOf(events.read,event.settings.read) @ platform | data: - | A.3 #98; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
 PUT    /api/events/:id/config | keys: events.settings.update @ event(:id) | data: - | A.3 #99
 GET    /api/events/:id/content-images/:fileID | keys: - @ public(pages) | data: - | A.3 #100
 GET    /api/events/:id/content/pages | keys: - @ public(pages) | data: - | A.3 #101
@@ -400,21 +400,21 @@ PUT    /api/events/:id/manage/teams/:teamID/staff-fields | keys: event.teams.upd
 POST   /api/events/:id/manage/teams/batch | keys: event.teams.update @ event(:id) | data: - | A.3 #389
 POST   /api/events/:id/manage/teams/form | keys: event.teams.update @ event(:id) | data: - | A.3 #390
 PUT    /api/events/:id/manage/theme | keys: event.settings.update @ event(:id) | data: - | A.3 #391
-GET    /api/events/:id/managers | keys: anyOf(events.read,event.staff.read) @ event(:id) | data: - | A.3 #392
-DELETE /api/events/:id/managers/:userID | keys: anyOf(events.staff.delete,event.staff.delete) @ event(:id) | data: - | A.3 #393
-PUT    /api/events/:id/managers/:userID | keys: anyOf(events.staff.update,event.staff.update) @ event(:id) | data: - | A.3 #394
+GET    /api/events/:id/managers | keys: events.read @ platform | data: - | A.3 #392; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+DELETE /api/events/:id/managers/:userID | keys: events.staff.delete @ platform | data: - | A.3 #393; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+PUT    /api/events/:id/managers/:userID | keys: events.staff.update @ platform | data: - | A.3 #394; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
 POST   /api/events/:id/owner | keys: events.owner.transfer @ platform | data: - | A.3 #N17
-GET    /api/events/:id/participants | keys: event.participants.list @ event(:id) | data: event.personal-data.read | A.3 #106
-POST   /api/events/:id/participants/:userID/approve | keys: event.participants.update @ event(:id) | data: - | A.3 #107
-POST   /api/events/:id/participants/:userID/reject | keys: event.participants.delete @ event(:id) | data: - | A.3 #108
+GET    /api/events/:id/participants | keys: event.participants.list @ platform | data: event.personal-data.read | A.3 #106; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+POST   /api/events/:id/participants/:userID/approve | keys: event.participants.update @ platform | data: - | A.3 #107; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+POST   /api/events/:id/participants/:userID/reject | keys: event.participants.delete @ platform | data: - | A.3 #108; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
 GET    /api/events/:id/preview-picture/:fileID | keys: - @ public(pages) | data: - | A.3 #109
 GET    /api/events/:id/results | keys: - @ public(scoreboard,results) | data: event.scoreboard.read | A.3 #110
 GET    /api/events/:id/results/changes | keys: - @ public(scoreboard,results) | data: event.scoreboard.read | A.3 #111
 GET    /api/events/:id/results/live | keys: - @ public(scoreboard,results) | data: event.scoreboard.read | A.3 #112
 GET    /api/events/:id/results/participation | keys: anyOf(event.labs.moderator-team.use,(participant)) @ event(:id) | data: - | A.3 #398
 GET    /api/events/:id/results/team | keys: (participant) @ event(:id) | data: - | A.3 #399
-GET    /api/events/:id/solution-attempts | keys: event.attempts.read @ event(:id) | data: event.attempts.answers.read | A.3 #113
-PATCH  /api/events/:id/solution-attempts/:attemptID/decision | keys: event.attempts.update @ event(:id) | data: - | A.3 #114
+GET    /api/events/:id/solution-attempts | keys: event.attempts.read @ platform | data: event.attempts.answers.read | A.3 #113; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+PATCH  /api/events/:id/solution-attempts/:attemptID/decision | keys: event.attempts.update @ platform | data: - | A.3 #114; override: review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
 POST   /api/events/:id/teams | keys: (participant) @ event(:id) | data: - | A.3 #400
 DELETE /api/events/:id/teams/:teamID | keys: (captain) @ object(team) | data: - | A.3 #401
 PUT    /api/events/:id/teams/:teamID | keys: (captain) @ object(team) | data: - | A.3 #402

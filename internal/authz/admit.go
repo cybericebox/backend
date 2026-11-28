@@ -9,13 +9,23 @@ import (
 // Admission is the answer of the key check of a route declaration for one caller.
 type Admission struct {
 	Allowed bool
-	// Conclusive is false when the route also admits the caller through something the route gate cannot see, a relation
-	// (author, participant, captain, team member, owner) that the use case checks, or when the event the path names is
-	// not an id. An inconclusive admission is always Allowed: it never refuses, and a disagreement with it is not one.
+	// Conclusive is false when the keys cannot settle the request: the route also admits the caller through a relation
+	// (author, participant, captain, team member, owner) that the use case checks and no key matched, or the event the
+	// path names is not an id. An inconclusive admission is never Allowed (it fails closed for a reader that forgets
+	// to look at Conclusive) and a disagreement with it is not one; Decide hands the decision to the gate.
 	Conclusive bool
 	// Scope is where the keys were asked: the scope type of the route's source, or "anywhere" for the sources whose
 	// object the use case resolves (the key must be held at the platform or in some event).
 	Scope ScopeType
+}
+
+// Decide is the answer of the keys mode: the key check when it is conclusive, else the decision of the gate (an
+// inconclusive check never widens what the gate allows, and never refuses what the gate allows either).
+func (a Admission) Decide(gateAllowed bool) bool {
+	if !a.Conclusive {
+		return gateAllowed
+	}
+	return a.Allowed
 }
 
 // ScopeAnywhere labels an admission asked "at the platform or in some event".
@@ -42,7 +52,7 @@ func Admit(ctx context.Context, a Authorizer, s Subject, d Decl, eventID uuid.UU
 		}
 	case "event", "own-team":
 		if eventID == uuid.Nil {
-			out.Allowed, out.Conclusive = true, false
+			out.Conclusive = false
 			return out, nil
 		}
 		scope, out.Scope = EventScope(eventID), ScopeEvent
@@ -83,7 +93,7 @@ func Admit(ctx context.Context, a Authorizer, s Subject, d Decl, eventID uuid.UU
 		}
 	}
 	if d.Relation != "" {
-		out.Allowed, out.Conclusive = true, false
+		out.Conclusive = false
 	}
 	return out, nil
 }

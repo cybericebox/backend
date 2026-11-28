@@ -51,3 +51,12 @@ PUT /api/exercises/uploads/:uploadID/chunks/:index | keys: anyOf(exercises.creat
 POST /api/exercises/uploads/:uploadID/complete | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET /api/notifications/banners | keys: banners.view @ public | owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET /api/notifications/pulse | keys: banners.view @ public | owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET /api/events/:id/config | keys: anyOf(events.read,event.settings.read) @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+GET /api/events/:id/managers | keys: events.read @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+DELETE /api/events/:id/managers/:userID | keys: events.staff.delete @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+PUT /api/events/:id/managers/:userID | keys: events.staff.update @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+GET /api/events/:id/participants | keys: event.participants.list @ platform | data: event.personal-data.read | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+POST /api/events/:id/participants/:userID/approve | keys: event.participants.update @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+POST /api/events/:id/participants/:userID/reject | keys: event.participants.delete @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+GET /api/events/:id/solution-attempts | keys: event.attempts.read @ platform | data: event.attempts.answers.read | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage
+PATCH /api/events/:id/solution-attempts/:attemptID/decision | keys: event.attempts.update @ platform | review of PR 356: platform-side event route; only a platform grant admits, event staff use /manage

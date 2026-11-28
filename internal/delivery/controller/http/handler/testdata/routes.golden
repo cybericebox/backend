@@ -100,7 +100,7 @@ DELETE /api/events/:id | gate: events.write | layers: - | keys: events.delete @ 
 GET    /api/events/:id | gate: events.read | layers: - | keys: events.read @ event(:id) data(events.archived.read)
 PUT    /api/events/:id | gate: events.write | layers: - | keys: events.settings.update @ event(:id)
 POST   /api/events/:id/archive | gate: events.write | layers: - | keys: events.archive @ event(:id)
-GET    /api/events/:id/config | gate: events.read | layers: - | keys: anyOf(events.read,event.settings.read) @ event(:id)
+GET    /api/events/:id/config | gate: events.read | layers: - | keys: anyOf(events.read,event.settings.read) @ platform
 PUT    /api/events/:id/config | gate: events.write | layers: event.requireWritableEvent | keys: events.settings.update @ event(:id)
 GET    /api/events/:id/content-images/:fileID | gate: events.content.read(public) | layers: middleware.PublicMedia | keys: - @ public(pages)
 GET    /api/events/:id/content/pages | gate: events.content.read(public) | layers: - | keys: - @ public(pages)
@@ -381,20 +381,20 @@ PUT    /api/events/:id/manage/teams/:teamID/staff-fields | gate: self | layers: 
 POST   /api/events/:id/manage/teams/batch | gate: self | layers: event.requireManage | keys: event.teams.update @ event(:id)
 POST   /api/events/:id/manage/teams/form | gate: self | layers: event.requireManage | keys: event.teams.update @ event(:id)
 PUT    /api/events/:id/manage/theme | gate: self | layers: event.requireManage | keys: event.settings.update @ event(:id)
-GET    /api/events/:id/managers | gate: events.read | layers: - | keys: anyOf(events.read,event.staff.read) @ event(:id)
-DELETE /api/events/:id/managers/:userID | gate: events.write | layers: - | keys: anyOf(events.staff.delete,event.staff.delete) @ event(:id)
-PUT    /api/events/:id/managers/:userID | gate: events.write | layers: - | keys: anyOf(events.staff.update,event.staff.update) @ event(:id)
-GET    /api/events/:id/participants | gate: events.read | layers: - | keys: event.participants.list @ event(:id) data(event.personal-data.read)
-POST   /api/events/:id/participants/:userID/approve | gate: events.write | layers: event.requireWritableEvent | keys: event.participants.update @ event(:id)
-POST   /api/events/:id/participants/:userID/reject | gate: events.write | layers: - | keys: event.participants.delete @ event(:id)
+GET    /api/events/:id/managers | gate: events.read | layers: - | keys: events.read @ platform
+DELETE /api/events/:id/managers/:userID | gate: events.write | layers: - | keys: events.staff.delete @ platform
+PUT    /api/events/:id/managers/:userID | gate: events.write | layers: - | keys: events.staff.update @ platform
+GET    /api/events/:id/participants | gate: events.read | layers: - | keys: event.participants.list @ platform data(event.personal-data.read)
+POST   /api/events/:id/participants/:userID/approve | gate: events.write | layers: event.requireWritableEvent | keys: event.participants.update @ platform
+POST   /api/events/:id/participants/:userID/reject | gate: events.write | layers: - | keys: event.participants.delete @ platform
 GET    /api/events/:id/preview-picture/:fileID | gate: events.content.read(public) | layers: middleware.PublicMedia | keys: - @ public(pages)
 GET    /api/events/:id/results | gate: events.results.read(public) | layers: - | keys: - @ public(scoreboard,results) data(event.scoreboard.read)
 GET    /api/events/:id/results/changes | gate: events.results.read(public) | layers: - | keys: - @ public(scoreboard,results) data(event.scoreboard.read)
 GET    /api/events/:id/results/live | gate: events.results.read(public) | layers: - | keys: - @ public(scoreboard,results) data(event.scoreboard.read)
 GET    /api/events/:id/results/participation | gate: self | layers: eventself.touchPresence | keys: anyOf(event.labs.moderator-team.use,(participant)) @ event(:id)
 GET    /api/events/:id/results/team | gate: self | layers: eventself.touchPresence | keys: (participant) @ event(:id)
-GET    /api/events/:id/solution-attempts | gate: events.solution-attempts.read | layers: - | keys: event.attempts.read @ event(:id) data(event.attempts.answers.read)
-PATCH  /api/events/:id/solution-attempts/:attemptID/decision | gate: events.solution-attempts.write | layers: - | keys: event.attempts.update @ event(:id)
+GET    /api/events/:id/solution-attempts | gate: events.solution-attempts.read | layers: - | keys: event.attempts.read @ platform data(event.attempts.answers.read)
+PATCH  /api/events/:id/solution-attempts/:attemptID/decision | gate: events.solution-attempts.write | layers: - | keys: event.attempts.update @ platform
 POST   /api/events/:id/teams | gate: self | layers: eventself.touchPresence | keys: (participant) @ event(:id)
 DELETE /api/events/:id/teams/:teamID | gate: self | layers: eventself.touchPresence | keys: (captain) @ object(team)
 PUT    /api/events/:id/teams/:teamID | gate: self | layers: eventself.touchPresence | keys: (captain) @ object(team)
