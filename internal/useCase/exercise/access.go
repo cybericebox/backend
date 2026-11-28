@@ -2,9 +2,11 @@ package exercise
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/exerciseRepo"
 	repositoryTools "github.com/cybericebox/backend/internal/delivery/repository/tools"
 	"github.com/cybericebox/backend/internal/model"
@@ -19,9 +21,27 @@ import (
 type Actor struct {
 	UserID uuid.UUID
 	Role   rbac.Role
+	// reach is the platform reach the keys give the caller (AUTHZ_MODE keys, set by withReach); nil: today's role.
+	reach *reach
 }
 
-func (a Actor) has(perm rbac.Permission) bool { return a.Role.HasPermission(perm) }
+func (a Actor) has(perm rbac.Permission) bool {
+	if a.reach != nil {
+		return a.reach.has(perm)
+	}
+	return a.Role.HasPermission(perm)
+}
+
+// canCreate: may create tasks in the catalog (exercises.write today, exercises.create by key).
+func (a Actor) canCreate() bool {
+	if a.reach != nil {
+		return a.reach.create
+	}
+	return a.Role.HasPermission(rbac.PermExercisesWrite)
+}
+
+// seesFlags: the platform reach shows the flags of every task (today with the reading permission).
+func (a Actor) seesFlags() bool { return a.reach == nil || a.reach.flags }
 
 // Action is what a route does to one exercise.
 type Action int
@@ -69,8 +89,26 @@ type Access struct {
 // of the caller's events is readable (published version only). Denials are
 // 403 without saying why (category B).
 func (u *ExerciseUseCase) AuthorizeExercise(ctx context.Context, actor Actor, id uuid.UUID, action Action) (Access, error) {
+	if !u.isCaller(ctx, actor) {
+		return u.authorizeExerciseGate(ctx, actor, id, action)
+	}
+	switch authz.ModeOf(ctx) {
+	case authz.ModeKeys:
+		return u.authorizeExerciseByKeys(ctx, actor, id, action)
+	case authz.ModeCompare:
+		access, err := u.authorizeExerciseGate(ctx, actor, id, action)
+		keyAccess, keyErr := u.authorizeExerciseByKeys(ctx, actor, id, action)
+		if (err == nil) != (keyErr == nil) || (err == nil && access != keyAccess) {
+			authz.Disagree(ctx, "exercise.AuthorizeExercise", err == nil, keyErr == nil)
+		}
+		return access, err
+	}
+	return u.authorizeExerciseGate(ctx, actor, id, action)
+}
+
+func (u *ExerciseUseCase) authorizeExerciseGate(ctx context.Context, actor Actor, id uuid.UUID, action Action) (Access, error) {
 	if actor.has(action.rbacPermission()) {
-		return Access{Full: true, Flags: true}, nil
+		return Access{Full: true, Flags: actor.seesFlags()}, nil
 	}
 	e, err := u.exercises.GetByID(ctx, id)
 	if err != nil {
@@ -178,6 +216,32 @@ func WithoutNotes(v VersionView) VersionView {
 // RequireTestLabAuthor lets through who may run a test deploy: exercises.write, or a manage membership of an
 // event that has infrastructure. The test-lab room check and bookings are for these authors only.
 func (u *ExerciseUseCase) RequireTestLabAuthor(ctx context.Context, actor Actor) error {
+	allowed, err := u.decide(ctx, actor, "exercise.RequireTestLabAuthor", func() (bool, error) {
+		return u.requireTestLabAuthorGate(ctx, actor) == nil, nil
+	}, func(h authz.Holds) (bool, error) {
+		// exercises.testlab.start at the platform, or in an event that allows infrastructure (a domain rule that stays).
+		scopes, err := h.Scopes(authz.ExercisesTestlabStart)
+		if err != nil || scopes.Platform {
+			return scopes.Platform, err
+		}
+		for _, id := range scopes.Events {
+			allowed, infraErr := u.exercises.EventInfrastructureAllowed(ctx, id)
+			if infraErr == nil && allowed {
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return exerciseModel.ErrExerciseForbidden.Err()
+	}
+	return nil
+}
+
+func (u *ExerciseUseCase) requireTestLabAuthorGate(ctx context.Context, actor Actor) error {
 	if actor.has(rbac.PermExercisesWrite) {
 		return nil
 	}
@@ -233,6 +297,7 @@ type AccessSummary struct {
 }
 
 func (u *ExerciseUseCase) GetAccessSummary(ctx context.Context, actor Actor) (AccessSummary, error) {
+	actor = u.withReach(ctx, actor)
 	memberships, err := u.exercises.Memberships(ctx, actor.UserID)
 	if err != nil {
 		return AccessSummary{}, model.ErrPlatform.WithError(err).WithMessage("Failed to get event memberships").Err()
@@ -244,7 +309,7 @@ func (u *ExerciseUseCase) GetAccessSummary(ctx context.Context, actor Actor) (Ac
 		Events: make([]AccessEvent, 0, len(memberships)),
 	}
 	for _, m := range memberships {
-		manage := canManage(m.Role)
+		manage := u.manageEvent(ctx, actor, m.EventID, canManage(m.Role))
 		out.Events = append(out.Events, AccessEvent{ID: m.EventID, Name: m.Name, Tag: m.Tag, CanWrite: manage, InfrastructureAllowed: m.InfrastructureAllowed})
 		out.CanImport = out.CanImport || manage
 		out.CanExport = out.CanExport || manage
@@ -296,23 +361,30 @@ func (u *ExerciseUseCase) membershipMap(ctx context.Context, actor Actor) (map[u
 // exercises.write; an event exercise needs that (admin) or a manage
 // membership of the owner event.
 func (u *ExerciseUseCase) requireCreateScope(ctx context.Context, actor Actor, ownerEventID *uuid.UUID) error {
-	if ownerEventID == nil {
-		if !actor.has(rbac.PermExercisesWrite) {
-			return exerciseModel.ErrExerciseForbidden.Err()
+	if ownerEventID != nil {
+		if _, err := u.eventInfrastructure(ctx, *ownerEventID); err != nil {
+			return err
 		}
-		return nil
 	}
-	if _, err := u.eventInfrastructure(ctx, *ownerEventID); err != nil {
-		return err
-	}
-	if actor.has(rbac.PermExercisesWrite) {
-		return nil
-	}
-	role, member, err := u.membershipRole(ctx, *ownerEventID, actor.UserID)
+	allowed, err := u.decide(ctx, actor, "exercise.requireCreateScope", func() (bool, error) {
+		if actor.Role.HasPermission(rbac.PermExercisesWrite) {
+			return true, nil
+		}
+		if ownerEventID == nil {
+			return false, nil
+		}
+		role, member, err := u.membershipRole(ctx, *ownerEventID, actor.UserID)
+		return err == nil && member && canManage(role), err
+	}, func(h authz.Holds) (bool, error) {
+		if held, err := h.Platform(authz.ExercisesCreate); err != nil || held || ownerEventID == nil {
+			return held, err
+		}
+		return h.Event(authz.EventExercisesCreate, *ownerEventID)
+	})
 	if err != nil {
 		return err
 	}
-	if !member || !canManage(role) {
+	if !allowed {
 		return exerciseModel.ErrExerciseForbidden.Err()
 	}
 	return nil
@@ -357,14 +429,24 @@ func (u *ExerciseUseCase) AuthorizeFileUpload(ctx context.Context, actor Actor) 
 // owner/manager of at least one event (that event). It guards what is not about one target: the upload of a file
 // or an archive, the example archive.
 func (u *ExerciseUseCase) RequireAuthor(ctx context.Context, actor Actor) error {
-	if actor.has(rbac.PermExercisesWrite) {
-		return nil
-	}
-	managed, err := u.managesAnyEvent(ctx, actor)
+	allowed, err := u.decide(ctx, actor, "exercise.RequireAuthor", func() (bool, error) {
+		if actor.Role.HasPermission(rbac.PermExercisesWrite) {
+			return true, nil
+		}
+		return u.managesAnyEvent(ctx, actor)
+	}, func(h authz.Holds) (bool, error) {
+		// Whoever may create tasks somewhere: exercises.create at the platform, or event.exercises.create in some event.
+		for _, k := range []authz.Key{authz.ExercisesCreate, authz.EventExercisesCreate} {
+			if held, err := h.Anywhere(k); err != nil || held {
+				return held, err
+			}
+		}
+		return false, nil
+	})
 	if err != nil {
 		return err
 	}
-	if !managed {
+	if !allowed {
 		return exerciseModel.ErrExerciseForbidden.Err()
 	}
 	return nil
@@ -395,6 +477,85 @@ func (u *ExerciseUseCase) AuthorizeImport(ctx context.Context, actor Actor, owne
 // with the flags (and, with a password, the secrets), more than a moderator may read of a catalog task — even one
 // attached to their event — or than a viewer may read of their event's tasks.
 func (u *ExerciseUseCase) AuthorizeExport(ctx context.Context, actor Actor, ids []uuid.UUID) error {
+	var gateErr error
+	allowed, err := u.decide(ctx, actor, "exercise.AuthorizeExport", func() (bool, error) {
+		gateErr = u.authorizeExportGate(ctx, actor, ids)
+		return gateErr == nil, nil
+	}, func(h authz.Holds) (bool, error) {
+		if held, err := h.Platform(authz.ExercisesExport); err != nil || held {
+			if err != nil || !held {
+				return held, err
+			}
+			// exercises.export acts only on tasks the holder can see.
+			for _, id := range ids {
+				if visible, visErr := u.visibleToHolder(ctx, h, id, actor.UserID); visErr != nil || !visible {
+					return false, visErr
+				}
+			}
+			return true, nil
+		}
+		for _, id := range ids {
+			e, getErr := u.exercises.GetByID(ctx, id)
+			if getErr != nil {
+				return false, getErr
+			}
+			if !e.IsEventScoped() || !e.OwnerEventID.Valid {
+				return false, nil
+			}
+			if held, err := h.Event(authz.EventTasksExport, e.OwnerEventID.UUID); err != nil || !held {
+				return false, err
+			}
+		}
+		return true, nil
+	})
+	if err != nil {
+		if repositoryTools.IsObjectNotFoundError(err) {
+			return exerciseModel.ErrExerciseNotFound.Err()
+		}
+		return err
+	}
+	if allowed {
+		return nil
+	}
+	if gateErr != nil && !errors.Is(gateErr, exerciseModel.ErrExerciseForbidden.Err()) {
+		return gateErr
+	}
+	return exerciseModel.ErrExerciseForbidden.Err()
+}
+
+// AuthorizeExportSecrets decides whether an export may carry secret values (data-level key exercises.secrets.read). Today
+// whoever may export may take the secrets; by key, exercises.secrets.read at the platform, or, for tasks owned by an
+// event, the export right of that event (the event roles have no secrets key of their own: a moderator keeps the
+// secrets of the event's own tasks, as today). AuthorizeExport has already passed.
+func (u *ExerciseUseCase) AuthorizeExportSecrets(ctx context.Context, actor Actor, ids []uuid.UUID) error {
+	allowed, err := u.decide(ctx, actor, "exercise.AuthorizeExportSecrets", func() (bool, error) { return true, nil }, func(h authz.Holds) (bool, error) {
+		if held, err := h.Platform(authz.ExercisesSecretsRead); err != nil || held {
+			return held, err
+		}
+		for _, id := range ids {
+			e, getErr := u.exercises.GetByID(ctx, id)
+			if getErr != nil {
+				return false, getErr
+			}
+			if !e.IsEventScoped() || !e.OwnerEventID.Valid {
+				return false, nil
+			}
+			if held, err := h.Event(authz.EventTasksExport, e.OwnerEventID.UUID); err != nil || !held {
+				return false, err
+			}
+		}
+		return true, nil
+	})
+	if err != nil {
+		return model.ErrPlatform.WithError(err).WithMessage("Failed to check export access").Err()
+	}
+	if !allowed {
+		return exerciseModel.ErrExerciseForbidden.Err()
+	}
+	return nil
+}
+
+func (u *ExerciseUseCase) authorizeExportGate(ctx context.Context, actor Actor, ids []uuid.UUID) error {
 	if actor.has(rbac.PermExercisesExport) {
 		return nil
 	}
@@ -436,6 +597,7 @@ func canExportEventTask(e exerciseModel.Exercise, memberships map[uuid.UUID]int1
 // exercises.read role is NOT a licence for any media id: a file no exercise
 // version references is not an exercise file, whoever asks.
 func (u *ExerciseUseCase) AuthorizeFileDownload(ctx context.Context, actor Actor, file mediaModel.File) error {
+	actor = u.withReach(ctx, actor)
 	if file.CreatedBy.Valid && file.CreatedBy.UUID == actor.UserID {
 		return nil
 	}

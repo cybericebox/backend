@@ -86,6 +86,7 @@ func (u *ExerciseUseCase) GetExerciseFor(ctx context.Context, actor Actor, id uu
 // decorateView fills names, infrastructure, the access list, a pending
 // proposal and the caller's permissions.
 func (u *ExerciseUseCase) decorateView(ctx context.Context, actor Actor, view ExerciseView) (ExerciseView, error) {
+	actor = u.withReach(ctx, actor)
 	e, err := u.exercises.GetByID(ctx, view.ID)
 	if err != nil {
 		return ExerciseView{}, model.ErrPlatform.WithError(err).WithMessage("Failed to get exercise").Err()
@@ -99,7 +100,7 @@ func (u *ExerciseUseCase) decorateView(ctx context.Context, actor Actor, view Ex
 		return ExerciseView{}, err
 	}
 	applyExtras(&view.ExerciseScopeView, extras[view.ID])
-	view.Permissions = permissionsFor(actor, e, memberships)
+	view.Permissions = u.refinePermissions(ctx, actor, e.OwnerEventID, e.IsEventScoped(), e.PublishedVersionID.Valid && e.ArchivedAt == nil, permissionsFor(actor, e, memberships))
 	if err = u.applyAccessEvents(ctx, actor, []*ExerciseScopeView{&view.ExerciseScopeView}, []uuid.UUID{e.ID}); err != nil {
 		return ExerciseView{}, err
 	}
@@ -127,6 +128,7 @@ func (u *ExerciseUseCase) applyResources(ctx context.Context, actor Actor, views
 // applyAccessEvents fills the "selected events" of the views (one query for
 // all of them). Only platform readers learn which events those are.
 func (u *ExerciseUseCase) applyAccessEvents(ctx context.Context, actor Actor, views []*ExerciseScopeView, ids []uuid.UUID) error {
+	actor = u.withReach(ctx, actor)
 	if !actor.has(rbac.PermExercisesRead) {
 		return nil
 	}
@@ -167,6 +169,7 @@ func applyExtras(v *ExerciseScopeView, extras exerciseRepo.CardExtras) {
 // ListExercisesFor lists what the caller may read (admins: everything) with
 // the ownership block and per-item permissions.
 func (u *ExerciseUseCase) ListExercisesFor(ctx context.Context, actor Actor, f ExercisesFilter) (ExercisesListResult, error) {
+	actor = u.withReach(ctx, actor)
 	result, err := u.listExercises(ctx, f, visibilityFor(actor, f))
 	if err != nil {
 		return ExercisesListResult{}, err
@@ -187,7 +190,8 @@ func (u *ExerciseUseCase) ListExercisesFor(ctx context.Context, actor Actor, f E
 	for i := range result.Exercises {
 		item := &result.Exercises[i]
 		applyExtras(&item.ExerciseScopeView, extras[item.ID])
-		item.Permissions = permissionsFor(actor, listItemEntity(*item), memberships)
+		entity := listItemEntity(*item)
+		item.Permissions = u.refinePermissions(ctx, actor, entity.OwnerEventID, entity.IsEventScoped(), entity.PublishedVersionID.Valid && entity.ArchivedAt == nil, permissionsFor(actor, entity, memberships))
 		if !item.Permissions.CanRead {
 			// A published-only reader never learns about the working copy
 			// (Status already ignores it in SQL).
@@ -370,6 +374,7 @@ func difficultyBound(level int) int32 {
 // ListExerciseAuthors suggests the authors of the tasks the caller may read, by use; search matches the name, ids
 // (non-empty) asks for those authors only. limit <= 0 means the default (50). Names only, never emails.
 func (u *ExerciseUseCase) ListExerciseAuthors(ctx context.Context, actor Actor, search string, ids []uuid.UUID, limit int) ([]ExerciseAuthorSuggestion, error) {
+	actor = u.withReach(ctx, actor)
 	if limit <= 0 {
 		limit = defaultTagLimit
 	}
@@ -393,6 +398,7 @@ func (u *ExerciseUseCase) ListExerciseAuthors(ctx context.Context, actor Actor, 
 // or the most used when it is empty. limit <= 0 means the default (50).
 // Non-admins count only the exercises they may read.
 func (u *ExerciseUseCase) ListExerciseTags(ctx context.Context, actor Actor, prefix string, limit int) ([]ExerciseTagSuggestion, error) {
+	actor = u.withReach(ctx, actor)
 	prefix = strings.ToLower(strings.TrimSpace(prefix))
 	if limit <= 0 {
 		limit = defaultTagLimit

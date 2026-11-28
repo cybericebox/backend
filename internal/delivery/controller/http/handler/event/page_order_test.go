@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
 	eventContentModel "github.com/cybericebox/backend/internal/model/eventContent"
 	eventUseCase "github.com/cybericebox/backend/internal/useCase/event"
@@ -107,4 +108,8 @@ func TestLandingDraftRoutesSavePublishAndDiscard(t *testing.T) {
 	if strings.Join(u.landingActions, ",") != "save,publish,discard" {
 		t.Fatalf("landing actions = %v", u.landingActions)
 	}
+}
+
+func (u *pageDraftContractUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
 }

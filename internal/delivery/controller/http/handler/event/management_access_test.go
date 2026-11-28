@@ -11,12 +11,15 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
+	"github.com/cybericebox/backend/internal/authz/authztest"
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/response"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	eventManagerModel "github.com/cybericebox/backend/internal/model/eventManager"
 	"github.com/cybericebox/backend/internal/model/rbac"
 	eventUseCase "github.com/cybericebox/backend/internal/useCase/event"
+	eventManagerUseCase "github.com/cybericebox/backend/internal/useCase/eventManager"
 )
 
 type accessContractUC struct {
@@ -271,5 +274,75 @@ func TestWebsiteSignatureSaveRejectsReadOnlyViewer(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("viewer can change website signature: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func (u *accessContractUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
+}
+
+// keysAccessUC asks the real membership use case, so the key check decides.
+type keysAccessUC struct {
+	eventHandler.IUseCase
+	access *eventManagerUseCase.AccessUseCase
+}
+
+func (u keysAccessUC) RequireReadEvent(ctx context.Context, e, user uuid.UUID) error {
+	err := u.access.RequireRead(ctx, e, user)
+	return err
+}
+
+func (u keysAccessUC) RequireManageEvent(ctx context.Context, e, user uuid.UUID) error {
+	return u.access.RequireManage(ctx, e, user)
+}
+
+func (u keysAccessUC) RequireManageEventFor(ctx context.Context, e, user uuid.UUID, key authz.Key) error {
+	return u.access.RequireManageFor(ctx, e, user, key, false)
+}
+
+func (keysAccessUC) GetEvent(context.Context, uuid.UUID) (eventUseCase.EventView, error) {
+	return eventUseCase.EventView{}, nil
+}
+
+type noMemberships struct{}
+
+func (noMemberships) Get(context.Context, uuid.UUID, uuid.UUID) (eventManagerModel.EventManager, error) {
+	return eventManagerModel.EventManager{}, eventManagerModel.ErrEventManagerNotFound.Err()
+}
+
+// In the keys mode GET /manage/access reports CanManage by key: the observer and the admin viewer, whom the route
+// admits as readers, do not manage; the moderator does.
+func TestManagementAccessCanManageIsAskedByKeyInKeysMode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	eventID := uuid.Must(uuid.NewV7())
+	for _, tc := range []struct {
+		name   string
+		legacy rbac.Role
+		store  authz.GrantStore
+		manage bool
+	}{
+		{"event_moderator", rbac.RoleUser, authztest.AtEvent(eventID, authz.EventModerator), true},
+		{"event_observer", rbac.RoleUser, authztest.AtEvent(eventID, authz.EventObserver), false},
+		{"admin_viewer", rbac.RoleAdminViewer, authztest.Platform(authz.AdminViewer), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actor := uuid.Must(uuid.NewV7())
+			inner := testEventCRUDRouterFor(keysAccessUC{access: eventManagerUseCase.NewAccessUseCase(noMemberships{})}, actor)
+			inner.ContextWithFallback = true // as the production engine, so a *gin.Context passed as ctx carries the request context
+			outer := gin.New()
+			outer.Any("/*path", func(c *gin.Context) {
+				c.Request = c.Request.WithContext(authztest.Context(c.Request.Context(), authz.ModeKeys, tc.store, actor, tc.legacy))
+				inner.ServeHTTP(c.Writer, c.Request)
+			})
+			w := httptest.NewRecorder()
+			outer.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/events/"+eventID.String()+"/manage/access", nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+			var body struct{ Data struct{ CanManage bool } }
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Data.CanManage != tc.manage {
+				t.Fatalf("CanManage=%v want %v: %s %v", body.Data.CanManage, tc.manage, w.Body.String(), err)
+			}
+		})
 	}
 }

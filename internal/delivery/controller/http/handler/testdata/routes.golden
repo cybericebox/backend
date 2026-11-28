@@ -45,6 +45,7 @@ POST   /api/assistant/sessions/:id/messages | gate: self | layers: assistant.aut
 POST   /api/assistant/sessions/:id/save | gate: self | layers: download.LongOperation.func,assistant.author | keys: cyberbrain.chat.use @ platform data(exercises.create,exercises.update,event.exercises.create,event.exercises.update)
 POST   /api/assistant/sessions/:id/start | gate: self | layers: assistant.author | keys: cyberbrain.chat.use @ platform
 POST   /api/assistant/sessions/:id/stop | gate: self | layers: assistant.author | keys: cyberbrain.chat.use @ platform
+GET    /api/auth/access | gate: self | layers: - | keys: self @ self
 DELETE /api/auth/account | gate: self | layers: - | keys: self @ self
 GET    /api/auth/account | gate: self | layers: - | keys: self @ self
 DELETE /api/auth/account/avatar | gate: self | layers: - | keys: self @ self

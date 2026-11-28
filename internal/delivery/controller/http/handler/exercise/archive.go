@@ -78,6 +78,12 @@ func (h *Handler) export(ctx *gin.Context) {
 		response.AbortWithError(ctx, err)
 		return
 	}
+	if req.IncludeSecrets {
+		if err := h.useCase.AuthorizeExportSecrets(ctx, exerciseUseCase.Actor{UserID: claims.UserID, Role: claims.Role}, req.IDs); err != nil {
+			response.AbortWithError(ctx, err)
+			return
+		}
+	}
 	if req.IncludeImages {
 		h.startImageExport(ctx, claims.UserID, req)
 		return

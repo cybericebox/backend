@@ -137,6 +137,29 @@ func TestKeysModeAgainstTheGate(t *testing.T) {
 
 const keysModeDifferencesPath = "testdata/routes.keys-mode-differences"
 
+// readRouteList3Raw reads every line of a differences file as "key | reason": the key is all but the last column.
+func readRouteList3Raw(t *testing.T, path string) map[string]string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	out := map[string]string{}
+	for n, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		i := strings.LastIndex(line, " | ")
+		if i < 0 || strings.TrimSpace(line[i+3:]) == "" {
+			t.Errorf("%s:%d: want \"key | reason\", got %q", path, n+1, line)
+			continue
+		}
+		out[strings.Join(strings.Fields(line[:i]), " ")] = line[i+3:]
+	}
+	return out
+}
+
 // readRouteList3 reads "METHOD /api/path | role | reason" lines keyed by "METHOD /api/path | role".
 func readRouteList3(t *testing.T, path string) map[string]string {
 	t.Helper()
@@ -154,6 +177,9 @@ func readRouteList3(t *testing.T, path string) map[string]string {
 		if len(parts) != 3 || strings.TrimSpace(parts[2]) == "" {
 			t.Errorf("%s:%d: want \"METHOD /api/path | role | reason\", got %q", path, n+1, line)
 			continue
+		}
+		if strings.HasPrefix(line, "use-case ") || strings.Contains(parts[1], "@event") {
+			continue // the event rows belong to TestKeysModeAgainstTheEventGate
 		}
 		out[strings.Join(strings.Fields(parts[0]), " ")+" | "+strings.TrimSpace(parts[1])] = parts[2]
 	}

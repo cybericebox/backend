@@ -117,9 +117,10 @@ func (h *Handler) list(c *gin.Context) {
 		response.AbortWithError(c, err)
 		return
 	}
+	addresses := seesAddresses(c.Request.Context())
 	out := auditPage{Items: make([]auditItem, 0, len(page.Items)), NextCursor: page.NextCursor}
 	for _, x := range page.Items {
-		out.Items = append(out.Items, toItem(x))
+		out.Items = append(out.Items, toItem(x, addresses))
 	}
 	if filter.Cursor == "" {
 		total, countErr := h.useCase.CountAdminActions(c.Request.Context(), filter)
@@ -132,7 +133,17 @@ func (h *Handler) list(c *gin.Context) {
 	response.AbortWithData(c, out)
 }
 
-func toItem(x postgres.AdminAuditLog) auditItem {
+// seesAddresses is the data-level key of the recorded client address: the audit read admits the caller today, so the
+// address shows; under AUTHZ_MODE keys it shows only with platform.addresses.read.
+func seesAddresses(ctx context.Context) bool {
+	return authz.PlatformKey(ctx, "adminAudit.addresses", true, authz.PlatformAddressesRead)
+}
+
+func toItem(x postgres.AdminAuditLog, addresses bool) auditItem {
+	ip := ""
+	if addresses {
+		ip = x.Ip.String
+	}
 	changes := []adminAuditUseCase.Change{}
 	if len(x.Changes) > 0 {
 		_ = json.Unmarshal(x.Changes, &changes)
@@ -147,7 +158,7 @@ func toItem(x postgres.AdminAuditLog) auditItem {
 		x.CreatedAt,
 		x.Target,
 		changes,
-		x.Ip.String,
+		ip,
 	}
 }
 
@@ -175,6 +186,7 @@ func (h *Handler) export(c *gin.Context) {
 		response.AbortWithBadRequest(c, err)
 		return
 	}
+	addresses := seesAddresses(c.Request.Context())
 	download.ExtendDeadline(c)
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Header(
@@ -195,7 +207,7 @@ func (h *Handler) export(c *gin.Context) {
 		c.Request.Context(),
 		filter,
 		func(x postgres.AdminAuditLog) error {
-			item := toItem(x)
+			item := toItem(x, addresses)
 			return w.Write([]string{
 				item.CreatedAt.UTC().
 					Format(time.RFC3339),

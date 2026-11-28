@@ -233,6 +233,7 @@ type visibleResource struct {
 
 // visibleResources reads the same working/public snapshot as the catalog metadata and statistics.
 func (u *ExerciseUseCase) visibleResources(ctx context.Context, actor Actor, ids []uuid.UUID) (map[uuid.UUID]visibleResource, error) {
+	actor = u.withReach(ctx, actor)
 	viewer := uuid.NullUUID{}
 	if !actor.has(rbac.PermExercisesRead) {
 		viewer = uuid.NullUUID{UUID: actor.UserID, Valid: true}

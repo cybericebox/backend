@@ -222,3 +222,45 @@ func TestAccessGrants_EventManagersAreMirrored(t *testing.T) {
 		t.Fatal("the journal outlives the event")
 	}
 }
+
+// Two role 0 managers added by overlapping transactions: the mirror is serialised per event, so the second insert waits
+// for the first, sees the owner grant and is stored as event_moderator (never a unique violation, never two owners).
+func TestAccessGrants_ConcurrentOwnerInsertsAreSerialised(t *testing.T) {
+	db := testhelpers.SetupTestDB(t)
+	ctx := context.Background()
+	event := mustSeedEventForParticipants(t, db, "access-race").ID
+	first := mustSeedUser(t, db, "access-race-1@test.test")
+	second := mustSeedUser(t, db, "access-race-2@test.test")
+	const insert = `INSERT INTO event_managers (event_id, user_id, role, created_at) VALUES ($1, $2, 0, now())`
+
+	txA, err := db.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = txA.Rollback(ctx) }()
+	if _, err = txA.Exec(ctx, insert, event, first); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, execErr := db.Pool.Exec(ctx, insert, event, second) // its own transaction, overlapping txA
+		done <- execErr
+	}()
+	select {
+	case execErr := <-done:
+		t.Fatalf("the second insert must wait for the first transaction, it returned %v", execErr)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err = txA.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatalf("the second owner insert failed: %v", err)
+	}
+	if n := agScalar(t, db, `SELECT count(*) FROM event_access_grants WHERE event_id = $1 AND role_key = 'event_owner' AND subject_id = $2`, event, first); n != 1 {
+		t.Fatalf("the first manager must hold the owner grant, got %d", n)
+	}
+	if n := agScalar(t, db, `SELECT count(*) FROM event_access_grants WHERE event_id = $1 AND role_key = 'event_moderator' AND subject_id = $2`, event, second); n != 1 {
+		t.Fatalf("the second manager must hold the moderator grant, got %d", n)
+	}
+}

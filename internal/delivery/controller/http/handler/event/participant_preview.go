@@ -105,7 +105,7 @@ func (h *Handler) requirePreviewCleanup(ctx *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.useCase.RequireManageEvent(ctx.Request.Context(), event, previewUser(ctx)); err != nil {
+	if err := h.requireManageFor(ctx.Request.Context(), event, previewUser(ctx), authz.EventPreviewParticipant); err != nil {
 		response.AbortWithError(ctx, err)
 	}
 }

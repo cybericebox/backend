@@ -32,6 +32,7 @@ type archiveImageInspector interface {
 // ListImportTargets applies write policy in SQL before keyset pagination. The
 // same policy is checked again for an actual preview target, then at commit.
 func (u *ExerciseUseCase) ListImportTargets(ctx context.Context, actor Actor, search string, cursor uuid.UUID, limit int) (pagination.CursorPage[ImportTargetExercise], error) {
+	actor = u.withReach(ctx, actor)
 	if err := u.RequireAuthor(ctx, actor); err != nil {
 		return pagination.CursorPage[ImportTargetExercise]{}, err
 	}

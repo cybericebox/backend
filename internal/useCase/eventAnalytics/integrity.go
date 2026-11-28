@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/eventAnalyticsRepo"
 	"github.com/cybericebox/backend/internal/model"
 	authModel "github.com/cybericebox/backend/internal/model/auth"
@@ -24,7 +25,7 @@ import (
 // so it is not the business of one event's manager.
 func isPlatformAdmin(ctx context.Context) bool {
 	claims, ok := rbac.CurrentUserSessionFromContext(ctx)
-	return ok && claims.Role.HasPermission(rbac.PermEventsWrite)
+	return ok && authz.PlatformKey(ctx, "eventAnalytics.platformAdmin", claims.Role.HasPermission(rbac.PermEventsWrite), authz.EventsSettingsUpdate)
 }
 
 // IntegrityStore is the statement port of "Integrity".

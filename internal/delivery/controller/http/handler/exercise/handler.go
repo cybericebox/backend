@@ -141,6 +141,8 @@ type (
 		AuthorizeImport(ctx context.Context, actor exerciseUseCase.Actor, ownerEventID *uuid.UUID) error
 		// AuthorizeExport: exercises.export, or every task belongs to an event the caller manages.
 		AuthorizeExport(ctx context.Context, actor exerciseUseCase.Actor, ids []uuid.UUID) error
+		// AuthorizeExportSecrets: the data-level key exercises.secrets.read for an export that carries secret values.
+		AuthorizeExportSecrets(ctx context.Context, actor exerciseUseCase.Actor, ids []uuid.UUID) error
 		AuthorizeFileDownload(ctx context.Context, actor exerciseUseCase.Actor, file mediaModel.File) error
 		AuthorizeTestDeploy(ctx context.Context, actor exerciseUseCase.Actor, exerciseID, versionID, variantID uuid.UUID) error
 		RedactFlags(ctx context.Context, actor exerciseUseCase.Actor, v exerciseUseCase.VersionView) (exerciseUseCase.VersionView, error)

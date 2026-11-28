@@ -29,6 +29,8 @@ type (
 		hosts   config.HostsConfig
 		// oauthCookieMaxAge is the life of the short OAuth state cookies, seconds (OAUTH_STATE_TTL).
 		oauthCookieMaxAge int
+		// access answers GET /auth/access.
+		access AccessLister
 	}
 
 	IUseCase interface {
@@ -174,6 +176,19 @@ type (
 	}
 )
 
+// AccessLister lists the effective keys of a subject (authz.Evaluator).
+type AccessLister interface {
+	Effective(ctx context.Context, s authz.Subject) (authz.EffectiveKeys, error)
+}
+
+// WithAccess mounts GET /api/auth/access over a lister of effective keys (a nil lister mounts nothing).
+func (h *Handler) WithAccess(a AccessLister) *Handler {
+	if a != nil {
+		h.access = a
+	}
+	return h
+}
+
 func NewAuthAPIHandler(useCase IUseCase, prot IProtection, cfg config.AuthConfig) *Handler {
 	return &Handler{
 		useCase:           useCase,
@@ -240,6 +255,7 @@ func (h *Handler) Init(public, secured *gin.RouterGroup) {
 	// slice 4a — account self-management
 	sec.GET("account", own, h.getAccount)
 	sec.GET("me", own, h.getSelfProfile)
+	sec.GET("access", own, h.getAccess)
 	sec.GET("account/export", own, h.exportMyData)
 	sec.GET("account/table-prefs/:tableKey", own, h.getTablePrefs)
 	sec.PUT("account/table-prefs/:tableKey", own, h.saveTablePrefs)

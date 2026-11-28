@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	eventManagerModel "github.com/cybericebox/backend/internal/model/eventManager"
 	mediaModel "github.com/cybericebox/backend/internal/model/media"
@@ -146,4 +147,8 @@ func TestEventEmailPreview_RateLimitedPerUser(t *testing.T) {
 	if code := preview(); code != http.StatusTooManyRequests {
 		t.Fatalf("over the limit: status=%d want 429", code)
 	}
+}
+
+func (u *previewContractUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
 }

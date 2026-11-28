@@ -17,6 +17,7 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/controller/http/errjournal"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/handler"
 	_ "github.com/cybericebox/backend/internal/delivery/controller/http/handler/apidocs"
+	authHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/auth"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/middleware"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/protection"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/response"
@@ -139,7 +140,7 @@ func NewController(deps Dependencies) *Controller {
 	RegisterHealth(router)
 
 	// create handler for routes on current service
-	handler.NewAPIHandler(deps.UseCase, prot, deps.AuthConfig).Init(router)
+	handler.NewAPIHandler(deps.UseCase, prot, deps.AuthConfig).WithAccess(accessSource(deps.Authorizer)).Init(router)
 
 	return &Controller{
 		server:  NewServer(&deps.Config.Server, deps.Config.HealthBind, router, deps.AuthConfig.Hosts),
@@ -161,4 +162,12 @@ func (c *Controller) Start() {
 
 func (c *Controller) Stop(ctx context.Context) {
 	c.server.Stop(ctx)
+}
+
+// accessSource is the lister of effective keys behind GET /api/auth/access: the evaluator, when the authorizer is one.
+func accessSource(a authz.Authorizer) authHandler.AccessLister {
+	if l, ok := a.(authHandler.AccessLister); ok {
+		return l
+	}
+	return nil
 }

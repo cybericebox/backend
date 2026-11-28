@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	repositoryTools "github.com/cybericebox/backend/internal/delivery/repository/tools"
 	"github.com/cybericebox/backend/internal/model"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
@@ -40,6 +41,10 @@ func (u *EventUseCase) loadResultsViewer(ctx context.Context, eventID uuid.UUID,
 			viewer.manager = true
 		}
 	}
+	if access.UserID != nil {
+		// The reader sees the results as staff (hidden results, personal data) when they hold event.read in the event.
+		viewer.manager = u.resultsStaff(ctx, eventID, *access.UserID, viewer.manager)
+	}
 	if !viewer.manager && access.UserID != nil {
 		// A missing participant is simply a guest with a session.
 		if p, participantErr := u.participants.Get(ctx, eventID, *access.UserID); participantErr == nil {
@@ -47,6 +52,16 @@ func (u *EventUseCase) loadResultsViewer(ctx context.Context, eventID uuid.UUID,
 		}
 	}
 	return viewer
+}
+
+// resultsStaff is the staff test of a results reader: today's (platform events.read or a membership) against event.read.
+func (u *EventUseCase) resultsStaff(ctx context.Context, eventID, userID uuid.UUID, old bool) bool {
+	if claims, ok := rbac.CurrentUserSessionFromContext(ctx); !ok || claims.UserID != userID {
+		return old
+	}
+	return authz.DecideBool(ctx, "event.resultsStaff", old, func(h authz.Holds) (bool, error) {
+		return h.Event(authz.EventRead, eventID)
+	})
 }
 
 func (u *EventUseCase) loadResultsPolicy(ctx context.Context, eventID uuid.UUID, access ResultsAccess) (resultsPolicy, error) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	eventExerciseModel "github.com/cybericebox/backend/internal/model/eventExercise"
@@ -135,4 +136,8 @@ func TestBulkExerciseActionsRefuseAnEmptySelection(t *testing.T) {
 	if w.Code != http.StatusBadRequest && w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
+}
+
+func (u *bulkUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
 }

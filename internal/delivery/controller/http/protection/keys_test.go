@@ -202,3 +202,48 @@ func TestCompareMode_OnlyADifferenceIsLogged(t *testing.T) {
 		}
 	}
 }
+
+// The route gate puts the guard of the mode on the request, with the route's own decision for the event in the path, so
+// the checks inside handlers and use cases follow the same mode.
+func TestTheGuardTravelsWithTheRequest(t *testing.T) {
+	event := uuid.Must(uuid.NewV7())
+	for _, mode := range []string{"gate", "compare", "keys"} {
+		var sawMode authz.Mode
+		var routeAllowed, routeKnown bool
+		gin.SetMode(gin.TestMode)
+		uc := &fakeUseCase{sessionResult: &authUseCase.SessionAuthResult{
+			Claims: authModel.AuthClaims{SessionID: uuid.Must(uuid.NewV7()), UserID: uuid.Must(uuid.NewV7()), Role: rbac.RoleUser},
+		}}
+		cfg := config.AuthConfig{Hosts: config.HostsConfig{Root: "example.test", API: "api.example.test"}}
+		cfg.Authz.Mode = mode
+		store := grantStore{events: map[uuid.UUID][]authz.Grant{event: {{Role: authz.EventObserver}}}}
+		p := protection.New(protection.Dependencies{UseCase: uc, Config: cfg, Authorizer: authz.NewEvaluator(store, nil)})
+		r := gin.New()
+		r.Use(response.WithErrorHandler)
+		decl := authz.AnyOf(authz.SourceEventParam("id"), authz.EventRead)
+		r.GET("/events/:id/x", p.Route(decl, p.RequirePermission(rbac.PermSelf)), func(g *gin.Context) {
+			sawMode = authz.ModeOf(g.Request.Context())
+			if h, ok := authz.HoldsFrom(g.Request.Context()); ok {
+				routeAllowed, routeKnown = h.Route(event)
+			}
+			g.Status(http.StatusOK)
+		})
+		req := httptest.NewRequest(http.MethodGet, "/events/"+event.String()+"/x", nil)
+		req.AddCookie(&http.Cookie{Name: authModel.SessionCookie, Value: "whatever"})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", mode, w.Code)
+		}
+		wantMode := authz.Mode(mode)
+		if mode == "gate" {
+			wantMode = authz.ModeGate
+		}
+		if sawMode != wantMode {
+			t.Errorf("%s: the handler sees mode %q", mode, sawMode)
+		}
+		if mode != "gate" && (!routeKnown || !routeAllowed) {
+			t.Errorf("%s: the route decision for the event is missing (%v %v)", mode, routeKnown, routeAllowed)
+		}
+	}
+}

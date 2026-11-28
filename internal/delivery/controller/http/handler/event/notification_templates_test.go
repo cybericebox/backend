@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
 	notificationModel "github.com/cybericebox/backend/internal/model/notification"
 	emailModel "github.com/cybericebox/backend/internal/model/notification/email"
@@ -198,4 +199,8 @@ func TestResetEventTemplateType_NonEventScopedTypeIsBadRequest(t *testing.T) {
 			t.Fatalf("%s reset: status=%d want 400 body=%s", channel, w.Code, w.Body.String())
 		}
 	}
+}
+
+func (u *templateContractUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
 }

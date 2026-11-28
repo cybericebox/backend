@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/platformSettingsRepo"
 	repositoryTools "github.com/cybericebox/backend/internal/delivery/repository/tools"
 	"github.com/cybericebox/backend/internal/model"
@@ -83,7 +84,7 @@ func (u *PlatformSettingsUseCase) ListPlatformSettings(
 	}
 	out := make([]platformSettingsModel.PlatformSetting, 0, len(settings))
 	for _, s := range settings {
-		if rbac.HasPermissionInContext(ctx, rbac.Permission(s.ReadPermission())) {
+		if canReadSetting(ctx, s) {
 			out = append(out, s)
 		}
 	}
@@ -104,7 +105,7 @@ func (u *PlatformSettingsUseCase) GetPlatformSetting(
 		}
 		return nil, model.ErrPlatform.WithError(err).WithMessage("Failed to get setting").Err()
 	}
-	if !rbac.HasPermissionInContext(ctx, rbac.Permission(setting.ReadPermission())) {
+	if !canReadSetting(ctx, setting) {
 		return nil, platformSettingsModel.ErrSettingNotFound.Err()
 	}
 	return &setting, nil
@@ -144,4 +145,15 @@ func (u *PlatformSettingsUseCase) UpsertPlatformSetting(
 		return nil, model.ErrPlatform.WithError(err).WithMessage("Failed to upsert setting").Err()
 	}
 	return &saved, nil
+}
+
+// canReadSetting is the row filter of the settings: the read permission of the setting (today), the key of that level
+// under AUTHZ_MODE keys (platform.settings.read, or platform.settings.update for a setting that only writers read).
+func canReadSetting(ctx context.Context, s platformSettingsModel.PlatformSetting) bool {
+	old := rbac.HasPermissionInContext(ctx, rbac.Permission(s.ReadPermission()))
+	key := authz.PlatformSettingsRead
+	if s.ReadPermission() == string(rbac.PermPlatformSettingsWrite) {
+		key = authz.PlatformSettingsUpdate
+	}
+	return authz.PlatformKey(ctx, "platformSettings.read", old, key)
 }

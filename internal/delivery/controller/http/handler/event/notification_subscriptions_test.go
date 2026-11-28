@@ -8,6 +8,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	emailModel "github.com/cybericebox/backend/internal/model/notification/email"
 
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
@@ -139,4 +140,8 @@ func TestEmailPresetsHTTPContract(t *testing.T) {
 
 func (u *subscriptionContractUC) EventPreviewValues(context.Context, uuid.UUID) (map[string]string, error) {
 	return map[string]string{"event_name": "Kharkiv Regional CTF"}, nil
+}
+
+func (u *subscriptionContractUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
 }

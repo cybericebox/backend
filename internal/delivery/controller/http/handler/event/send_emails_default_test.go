@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
 	eventUseCase "github.com/cybericebox/backend/internal/useCase/event"
 )
@@ -55,3 +56,7 @@ func TestSendEmailsDefaultsToSending(t *testing.T) {
 }
 
 func (u *inviteCaptureUC) RequireManageEvent(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+
+func (u *inviteCaptureUC) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, _ authz.Key) error {
+	return u.RequireManageEvent(ctx, eventID, userID)
+}
