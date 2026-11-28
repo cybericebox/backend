@@ -23,6 +23,9 @@ type Queries interface {
 	EraseChallengeAttemptAddresses(context.Context, postgres.EraseChallengeAttemptAddressesParams) (int64, error)
 	PurgeSignInAttempts(context.Context, postgres.PurgeSignInAttemptsParams) (int64, error)
 	PurgeLabClientAddresses(context.Context, postgres.PurgeLabClientAddressesParams) (int64, error)
+	PurgeFairplayEvidence(context.Context, postgres.PurgeFairplayEvidenceParams) (int64, error)
+	PurgeFairplayFootprints(context.Context, postgres.PurgeFairplayFootprintsParams) (int64, error)
+	PurgeFairplayFindings(context.Context, postgres.PurgeFairplayFindingsParams) (int64, error)
 	PurgeEventLabObservations(context.Context, postgres.PurgeEventLabObservationsParams) (int64, error)
 	PurgeRolledUpEventLabObservations(context.Context, postgres.PurgeRolledUpEventLabObservationsParams) (int64, error)
 	PurgePlatformLabCapacityObservations(context.Context, postgres.PurgePlatformLabCapacityObservationsParams) (int64, error)
@@ -94,6 +97,22 @@ func (r *Repository) PurgeSignInAttempts(ctx context.Context, createdBefore time
 // PurgeLabClientAddresses deletes the lab client addresses last seen before seenBefore.
 func (r *Repository) PurgeLabClientAddresses(ctx context.Context, seenBefore time.Time, batchSize int32) (int64, error) {
 	return r.q.PurgeLabClientAddresses(ctx, postgres.PurgeLabClientAddressesParams{SeenBefore: seenBefore, BatchSize: batchSize})
+}
+
+// PurgeFairplayAddresses deletes the fair play address evidence and footprints last seen before seenBefore and the findings
+// last updated before it (a finding never outlives the data it was derived from). The count is the largest of the three
+// batches, so the caller keeps going while any of them is full.
+func (r *Repository) PurgeFairplayAddresses(ctx context.Context, seenBefore time.Time, batchSize int32) (int64, error) {
+	evidence, err := r.q.PurgeFairplayEvidence(ctx, postgres.PurgeFairplayEvidenceParams{SeenBefore: seenBefore, BatchSize: batchSize})
+	if err != nil {
+		return 0, err
+	}
+	footprints, err := r.q.PurgeFairplayFootprints(ctx, postgres.PurgeFairplayFootprintsParams{SeenBefore: seenBefore, BatchSize: batchSize})
+	if err != nil {
+		return evidence, err
+	}
+	findings, err := r.q.PurgeFairplayFindings(ctx, postgres.PurgeFairplayFindingsParams{UpdatedBefore: seenBefore, BatchSize: batchSize})
+	return max(evidence, footprints, findings), err
 }
 
 func (r *Repository) PurgeEventLabObservations(ctx context.Context, observedBefore time.Time, batchSize int32) (int64, error) {

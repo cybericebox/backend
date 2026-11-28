@@ -4175,6 +4175,36 @@ func (mr *MockQuerierMockRecorder) ExportUserEventStaffRoles(ctx, userID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExportUserEventStaffRoles", reflect.TypeOf((*MockQuerier)(nil).ExportUserEventStaffRoles), ctx, userID)
 }
 
+// ExportUserFairplayEvidence mocks base method.
+func (m *MockQuerier) ExportUserFairplayEvidence(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserFairplayEvidenceRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExportUserFairplayEvidence", ctx, userID)
+	ret0, _ := ret[0].([]postgres.ExportUserFairplayEvidenceRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ExportUserFairplayEvidence indicates an expected call of ExportUserFairplayEvidence.
+func (mr *MockQuerierMockRecorder) ExportUserFairplayEvidence(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExportUserFairplayEvidence", reflect.TypeOf((*MockQuerier)(nil).ExportUserFairplayEvidence), ctx, userID)
+}
+
+// ExportUserFairplayFindings mocks base method.
+func (m *MockQuerier) ExportUserFairplayFindings(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserFairplayFindingsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExportUserFairplayFindings", ctx, userID)
+	ret0, _ := ret[0].([]postgres.ExportUserFairplayFindingsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ExportUserFairplayFindings indicates an expected call of ExportUserFairplayFindings.
+func (mr *MockQuerierMockRecorder) ExportUserFairplayFindings(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExportUserFairplayFindings", reflect.TypeOf((*MockQuerier)(nil).ExportUserFairplayFindings), ctx, userID)
+}
+
 // ExportUserFlagAttempts mocks base method.
 func (m *MockQuerier) ExportUserFlagAttempts(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserFlagAttemptsRow, error) {
 	m.ctrl.T.Helper()
@@ -10510,6 +10540,126 @@ func (mr *MockQuerierMockRecorder) ListExpiredMediaUploads(ctx, arg any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListExpiredMediaUploads", reflect.TypeOf((*MockQuerier)(nil).ListExpiredMediaUploads), ctx, arg)
 }
 
+// ListFairplayBehaviourPairs mocks base method.
+func (m *MockQuerier) ListFairplayBehaviourPairs(ctx context.Context, eventID uuid.UUID) ([]postgres.ListFairplayBehaviourPairsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayBehaviourPairs", ctx, eventID)
+	ret0, _ := ret[0].([]postgres.ListFairplayBehaviourPairsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayBehaviourPairs indicates an expected call of ListFairplayBehaviourPairs.
+func (mr *MockQuerierMockRecorder) ListFairplayBehaviourPairs(ctx, eventID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayBehaviourPairs", reflect.TypeOf((*MockQuerier)(nil).ListFairplayBehaviourPairs), ctx, eventID)
+}
+
+// ListFairplayEventsToScan mocks base method.
+func (m *MockQuerier) ListFairplayEventsToScan(ctx context.Context, arg postgres.ListFairplayEventsToScanParams) ([]postgres.ListFairplayEventsToScanRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayEventsToScan", ctx, arg)
+	ret0, _ := ret[0].([]postgres.ListFairplayEventsToScanRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayEventsToScan indicates an expected call of ListFairplayEventsToScan.
+func (mr *MockQuerierMockRecorder) ListFairplayEventsToScan(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayEventsToScan", reflect.TypeOf((*MockQuerier)(nil).ListFairplayEventsToScan), ctx, arg)
+}
+
+// ListFairplayEvidenceForAdmin mocks base method.
+func (m *MockQuerier) ListFairplayEvidenceForAdmin(ctx context.Context, findingID uuid.UUID) ([]postgres.ListFairplayEvidenceForAdminRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayEvidenceForAdmin", ctx, findingID)
+	ret0, _ := ret[0].([]postgres.ListFairplayEvidenceForAdminRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayEvidenceForAdmin indicates an expected call of ListFairplayEvidenceForAdmin.
+func (mr *MockQuerierMockRecorder) ListFairplayEvidenceForAdmin(ctx, findingID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayEvidenceForAdmin", reflect.TypeOf((*MockQuerier)(nil).ListFairplayEvidenceForAdmin), ctx, findingID)
+}
+
+// ListFairplayFindingsForAdmin mocks base method.
+func (m *MockQuerier) ListFairplayFindingsForAdmin(ctx context.Context, eventID uuid.UUID) ([]postgres.ListFairplayFindingsForAdminRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayFindingsForAdmin", ctx, eventID)
+	ret0, _ := ret[0].([]postgres.ListFairplayFindingsForAdminRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayFindingsForAdmin indicates an expected call of ListFairplayFindingsForAdmin.
+func (mr *MockQuerierMockRecorder) ListFairplayFindingsForAdmin(ctx, eventID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayFindingsForAdmin", reflect.TypeOf((*MockQuerier)(nil).ListFairplayFindingsForAdmin), ctx, eventID)
+}
+
+// ListFairplayFindingsForStaff mocks base method.
+func (m *MockQuerier) ListFairplayFindingsForStaff(ctx context.Context, eventID uuid.UUID) ([]postgres.ListFairplayFindingsForStaffRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayFindingsForStaff", ctx, eventID)
+	ret0, _ := ret[0].([]postgres.ListFairplayFindingsForStaffRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayFindingsForStaff indicates an expected call of ListFairplayFindingsForStaff.
+func (mr *MockQuerierMockRecorder) ListFairplayFindingsForStaff(ctx, eventID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayFindingsForStaff", reflect.TypeOf((*MockQuerier)(nil).ListFairplayFindingsForStaff), ctx, eventID)
+}
+
+// ListFairplayFootprints mocks base method.
+func (m *MockQuerier) ListFairplayFootprints(ctx context.Context, eventID uuid.UUID) ([]postgres.ListFairplayFootprintsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayFootprints", ctx, eventID)
+	ret0, _ := ret[0].([]postgres.ListFairplayFootprintsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayFootprints indicates an expected call of ListFairplayFootprints.
+func (mr *MockQuerierMockRecorder) ListFairplayFootprints(ctx, eventID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayFootprints", reflect.TypeOf((*MockQuerier)(nil).ListFairplayFootprints), ctx, eventID)
+}
+
+// ListFairplayLabOverlaps mocks base method.
+func (m *MockQuerier) ListFairplayLabOverlaps(ctx context.Context, arg postgres.ListFairplayLabOverlapsParams) ([]postgres.ListFairplayLabOverlapsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayLabOverlaps", ctx, arg)
+	ret0, _ := ret[0].([]postgres.ListFairplayLabOverlapsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayLabOverlaps indicates an expected call of ListFairplayLabOverlaps.
+func (mr *MockQuerierMockRecorder) ListFairplayLabOverlaps(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayLabOverlaps", reflect.TypeOf((*MockQuerier)(nil).ListFairplayLabOverlaps), ctx, arg)
+}
+
+// ListFairplayPriorAddresses mocks base method.
+func (m *MockQuerier) ListFairplayPriorAddresses(ctx context.Context, arg postgres.ListFairplayPriorAddressesParams) ([]postgres.ListFairplayPriorAddressesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFairplayPriorAddresses", ctx, arg)
+	ret0, _ := ret[0].([]postgres.ListFairplayPriorAddressesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFairplayPriorAddresses indicates an expected call of ListFairplayPriorAddresses.
+func (mr *MockQuerierMockRecorder) ListFairplayPriorAddresses(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFairplayPriorAddresses", reflect.TypeOf((*MockQuerier)(nil).ListFairplayPriorAddresses), ctx, arg)
+}
+
 // ListFileExerciseIDs mocks base method.
 func (m *MockQuerier) ListFileExerciseIDs(ctx context.Context, arg postgres.ListFileExerciseIDsParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -13227,6 +13377,20 @@ func (mr *MockQuerierMockRecorder) MarkExerciseTestDeploySolved(ctx, arg any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkExerciseTestDeploySolved", reflect.TypeOf((*MockQuerier)(nil).MarkExerciseTestDeploySolved), ctx, arg)
 }
 
+// MarkFairplayEventScanned mocks base method.
+func (m *MockQuerier) MarkFairplayEventScanned(ctx context.Context, arg postgres.MarkFairplayEventScannedParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkFairplayEventScanned", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MarkFairplayEventScanned indicates an expected call of MarkFairplayEventScanned.
+func (mr *MockQuerierMockRecorder) MarkFairplayEventScanned(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkFairplayEventScanned", reflect.TypeOf((*MockQuerier)(nil).MarkFairplayEventScanned), ctx, arg)
+}
+
 // MarkInAppRead mocks base method.
 func (m *MockQuerier) MarkInAppRead(ctx context.Context, arg postgres.MarkInAppReadParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -14004,6 +14168,51 @@ func (mr *MockQuerierMockRecorder) PurgeExpiredTemporalCodes(ctx, arg any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeExpiredTemporalCodes", reflect.TypeOf((*MockQuerier)(nil).PurgeExpiredTemporalCodes), ctx, arg)
 }
 
+// PurgeFairplayEvidence mocks base method.
+func (m *MockQuerier) PurgeFairplayEvidence(ctx context.Context, arg postgres.PurgeFairplayEvidenceParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeFairplayEvidence", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PurgeFairplayEvidence indicates an expected call of PurgeFairplayEvidence.
+func (mr *MockQuerierMockRecorder) PurgeFairplayEvidence(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeFairplayEvidence", reflect.TypeOf((*MockQuerier)(nil).PurgeFairplayEvidence), ctx, arg)
+}
+
+// PurgeFairplayFindings mocks base method.
+func (m *MockQuerier) PurgeFairplayFindings(ctx context.Context, arg postgres.PurgeFairplayFindingsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeFairplayFindings", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PurgeFairplayFindings indicates an expected call of PurgeFairplayFindings.
+func (mr *MockQuerierMockRecorder) PurgeFairplayFindings(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeFairplayFindings", reflect.TypeOf((*MockQuerier)(nil).PurgeFairplayFindings), ctx, arg)
+}
+
+// PurgeFairplayFootprints mocks base method.
+func (m *MockQuerier) PurgeFairplayFootprints(ctx context.Context, arg postgres.PurgeFairplayFootprintsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeFairplayFootprints", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PurgeFairplayFootprints indicates an expected call of PurgeFairplayFootprints.
+func (mr *MockQuerierMockRecorder) PurgeFairplayFootprints(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeFairplayFootprints", reflect.TypeOf((*MockQuerier)(nil).PurgeFairplayFootprints), ctx, arg)
+}
+
 // PurgeFinishedSignals mocks base method.
 func (m *MockQuerier) PurgeFinishedSignals(ctx context.Context, arg postgres.PurgeFinishedSignalsParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -14354,6 +14563,36 @@ func (m *MockQuerier) RefreshEventLabProtectedUntil(ctx context.Context, eventID
 func (mr *MockQuerierMockRecorder) RefreshEventLabProtectedUntil(ctx, eventID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshEventLabProtectedUntil", reflect.TypeOf((*MockQuerier)(nil).RefreshEventLabProtectedUntil), ctx, eventID)
+}
+
+// RefreshFairplayEvidence mocks base method.
+func (m *MockQuerier) RefreshFairplayEvidence(ctx context.Context, arg postgres.RefreshFairplayEvidenceParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RefreshFairplayEvidence", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RefreshFairplayEvidence indicates an expected call of RefreshFairplayEvidence.
+func (mr *MockQuerierMockRecorder) RefreshFairplayEvidence(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshFairplayEvidence", reflect.TypeOf((*MockQuerier)(nil).RefreshFairplayEvidence), ctx, arg)
+}
+
+// RefreshFairplayFootprints mocks base method.
+func (m *MockQuerier) RefreshFairplayFootprints(ctx context.Context, eventID uuid.UUID) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RefreshFairplayFootprints", ctx, eventID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RefreshFairplayFootprints indicates an expected call of RefreshFairplayFootprints.
+func (mr *MockQuerierMockRecorder) RefreshFairplayFootprints(ctx, eventID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshFairplayFootprints", reflect.TypeOf((*MockQuerier)(nil).RefreshFairplayFootprints), ctx, eventID)
 }
 
 // RefundUserTOTPAttempt mocks base method.
@@ -17098,6 +17337,21 @@ func (m *MockQuerier) UpsertExerciseDraft(ctx context.Context, arg postgres.Upse
 func (mr *MockQuerierMockRecorder) UpsertExerciseDraft(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertExerciseDraft", reflect.TypeOf((*MockQuerier)(nil).UpsertExerciseDraft), ctx, arg)
+}
+
+// UpsertFairplayFinding mocks base method.
+func (m *MockQuerier) UpsertFairplayFinding(ctx context.Context, arg postgres.UpsertFairplayFindingParams) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertFairplayFinding", ctx, arg)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpsertFairplayFinding indicates an expected call of UpsertFairplayFinding.
+func (mr *MockQuerierMockRecorder) UpsertFairplayFinding(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertFairplayFinding", reflect.TypeOf((*MockQuerier)(nil).UpsertFairplayFinding), ctx, arg)
 }
 
 // UpsertImageBlobPush mocks base method.

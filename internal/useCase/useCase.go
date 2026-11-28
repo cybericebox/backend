@@ -66,6 +66,7 @@ import (
 	eventUseCase "github.com/cybericebox/backend/internal/useCase/event"
 	eventAnalyticsUseCase "github.com/cybericebox/backend/internal/useCase/eventAnalytics"
 	exerciseUseCase "github.com/cybericebox/backend/internal/useCase/exercise"
+	fairplayUseCase "github.com/cybericebox/backend/internal/useCase/fairplay"
 	imageRegistryUseCase "github.com/cybericebox/backend/internal/useCase/imageRegistry"
 	infrastructureUseCase "github.com/cybericebox/backend/internal/useCase/infrastructure"
 	labActivityUseCase "github.com/cybericebox/backend/internal/useCase/labActivity"
@@ -132,6 +133,9 @@ type (
 		LabActivity *labActivityUseCase.UseCase
 		// ClientAddress gives the platform admin the client addresses kept for one person.
 		*clientAddressUseCase.Reader
+		// Fairplay: the address scan (a periodic job) and the readers of its findings.
+		*fairplayUseCase.Scanner
+		*fairplayUseCase.Findings
 	}
 	Dependencies struct {
 		Repo            *repository.Repository
@@ -647,5 +651,7 @@ func NewUseCase(deps Dependencies) *UseCase {
 		assistantUC,
 		labActivityUC,
 		clientAddressUseCase.New(deps.Repo),
+		fairplayUseCase.NewScanner(deps.Repo, nil),
+		fairplayUseCase.NewFindings(deps.Repo),
 	}
 }

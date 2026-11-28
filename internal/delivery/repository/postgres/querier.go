@@ -491,6 +491,11 @@ type Querier interface {
 	ExerciseDraftDiffersFromPublished(ctx context.Context, exerciseID uuid.UUID) (bool, error)
 	ExportUserAdminAuditAddresses(ctx context.Context, userID uuid.UUID) ([]ExportUserAdminAuditAddressesRow, error)
 	ExportUserEventStaffRoles(ctx context.Context, userID uuid.UUID) ([]ExportUserEventStaffRolesRow, error)
+	// The addresses behind those findings: the person's own rows only.
+	ExportUserFairplayEvidence(ctx context.Context, userID uuid.UUID) ([]ExportUserFairplayEvidenceRow, error)
+	// The person's own findings for the data export: the staff part of every finding that names them. Staff notes do not exist
+	// in this table and are never exported.
+	ExportUserFairplayFindings(ctx context.Context, userID uuid.UUID) ([]ExportUserFairplayFindingsRow, error)
 	ExportUserFlagAttempts(ctx context.Context, userID uuid.UUID) ([]ExportUserFlagAttemptsRow, error)
 	ExportUserFormAnswers(ctx context.Context, userID uuid.UUID) ([]ExportUserFormAnswersRow, error)
 	ExportUserInbox(ctx context.Context, userID uuid.UUID) ([]ExportUserInboxRow, error)
@@ -1416,6 +1421,28 @@ type Querier interface {
 	ListExistingEventTeamIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 	ListExpiredExerciseTestDeploys(ctx context.Context, expiresAt time.Time) ([]ExerciseTestDeployment, error)
 	ListExpiredMediaUploads(ctx context.Context, arg ListExpiredMediaUploadsParams) ([]MediaUpload, error)
+	// Pairs of teams of the event whose play also matches: the same wrong answer (normalized, at least 6 characters) to the
+	// same task, or solves of the same task within 60 seconds (the signals of anti-cheat.md). team_a < team_b.
+	ListFairplayBehaviourPairs(ctx context.Context, eventID uuid.UUID) ([]ListFairplayBehaviourPairsRow, error)
+	// Fair play: address-mismatch findings (platform/specs/fair-play-address-signals.md). The footprint and evidence tables are
+	// private: only the fairplay use case, the retention job, the account purge and the person's data export touch them. The
+	// staff reads (…ForStaff) select the findings table only and no address-like column (guard test in useCase/fairplay).
+	// Started events the scan still has work for: a running one on every pass, a finished one until its last pass is done.
+	// An event that finished longer ago than the address retention is not scanned (its raw addresses are gone).
+	ListFairplayEventsToScan(ctx context.Context, arg ListFairplayEventsToScanParams) ([]ListFairplayEventsToScanRow, error)
+	// The addresses behind one finding. Read only with platform.addresses.read.
+	ListFairplayEvidenceForAdmin(ctx context.Context, findingID uuid.UUID) ([]ListFairplayEvidenceForAdminRow, error)
+	// The platform admin's list of the findings of one event (the staff part; the addresses are a separate read).
+	ListFairplayFindingsForAdmin(ctx context.Context, eventID uuid.UUID) ([]ListFairplayFindingsForAdminRow, error)
+	// The staff part only: no address, no network, no hash, no evidence table.
+	ListFairplayFindingsForStaff(ctx context.Context, eventID uuid.UUID) ([]ListFairplayFindingsForStaffRow, error)
+	ListFairplayFootprints(ctx context.Context, eventID uuid.UUID) ([]ListFairplayFootprintsRow, error)
+	// One laboratory credential (the person's VPN configuration, proxy token or terminal: one per person and surface) seen from
+	// two different networks at the same time: the pairs of sightings whose intervals overlap for at least min_overlap_seconds.
+	ListFairplayLabOverlaps(ctx context.Context, arg ListFairplayLabOverlapsParams) ([]ListFairplayLabOverlapsRow, error)
+	// What the given people were seen at before the event: successful sign-ins and flag submissions of any event. Only used to
+	// tell a new network from a known one.
+	ListFairplayPriorAddresses(ctx context.Context, arg ListFairplayPriorAddressesParams) ([]ListFairplayPriorAddressesRow, error)
 	// Exercises whose versions reference a file (attachment download policy).
 	ListFileExerciseIDs(ctx context.Context, arg ListFileExerciseIDsParams) ([]uuid.UUID, error)
 	// The content hash of each of the files; a file that does not exist is absent.
@@ -1933,6 +1960,7 @@ type Querier interface {
 	MarkEventStartReminderSent(ctx context.Context, arg MarkEventStartReminderSentParams) error
 	// Adds a task the author checked correctly; idempotent (no duplicates).
 	MarkExerciseTestDeploySolved(ctx context.Context, arg MarkExerciseTestDeploySolvedParams) (ExerciseTestDeployment, error)
+	MarkFairplayEventScanned(ctx context.Context, arg MarkFairplayEventScannedParams) error
 	MarkInAppRead(ctx context.Context, arg MarkInAppReadParams) (int64, error)
 	MarkInactivityWarned(ctx context.Context, arg MarkInactivityWarnedParams) (int64, error)
 	MarkInvitationExpiredNotified(ctx context.Context, arg MarkInvitationExpiredNotifiedParams) (int64, error)
@@ -2070,6 +2098,10 @@ type Querier interface {
 	// One-time codes (reset, confirmation, email change, setup links) are useless after their expiry; an email
 	// change code holds an address, so none stays longer than needed.
 	PurgeExpiredTemporalCodes(ctx context.Context, arg PurgeExpiredTemporalCodesParams) (int64, error)
+	PurgeFairplayEvidence(ctx context.Context, arg PurgeFairplayEvidenceParams) (int64, error)
+	// A finding never outlives the data it was derived from: 90 days after its last update (its evidence goes with it).
+	PurgeFairplayFindings(ctx context.Context, arg PurgeFairplayFindingsParams) (int64, error)
+	PurgeFairplayFootprints(ctx context.Context, arg PurgeFairplayFootprintsParams) (int64, error)
 	// Signals finished (delivered to every hook, or given up) before the cutoff;
 	// their hook executions go with them (cascade).
 	PurgeFinishedSignals(ctx context.Context, arg PurgeFinishedSignalsParams) (int64, error)
@@ -2132,6 +2164,13 @@ type Querier interface {
 	RefreshEventActivityBuckets(ctx context.Context, eventID uuid.UUID) error
 	RefreshEventGroupProtectedUntil(ctx context.Context, eventID uuid.UUID) error
 	RefreshEventLabProtectedUntil(ctx context.Context, eventID uuid.UUID) error
+	// The addresses behind one finding: what the given people were seen at inside the given networks in this event. Replaces
+	// the previous evidence of the finding.
+	RefreshFairplayEvidence(ctx context.Context, arg RefreshFairplayEvidenceParams) (int64, error)
+	// The networks (IPv4 /24, IPv6 /48) every person of the event acted from, from the flag submissions and the laboratory
+	// sightings. The moderators team is never counted. Monotonic upsert: a re-run, or a source row erased meanwhile, never
+	// shrinks what is known.
+	RefreshFairplayFootprints(ctx context.Context, eventID uuid.UUID) (int64, error)
 	// Gives a reserved attempt back (a right code of a step already used is no guess); a lock that attempt set goes too.
 	RefundUserTOTPAttempt(ctx context.Context, arg RefundUserTOTPAttemptParams) error
 	RegistrationsByDaySince(ctx context.Context, createdAt time.Time) ([]RegistrationsByDaySinceRow, error)
@@ -2526,6 +2565,8 @@ type Querier interface {
 	// cur locks the working copy at the revision the writer saw (it is empty when that is no longer the case: the copy was
 	// discarded or saved meanwhile), so a first insert is never mistaken for a replace of a copy that is gone.
 	UpsertExerciseDraft(ctx context.Context, arg UpsertExerciseDraftParams) (UpsertExerciseDraftRow, error)
+	// One finding per (event, kind, subject). A repeat refreshes the counts and the window and only raises the strength.
+	UpsertFairplayFinding(ctx context.Context, arg UpsertFairplayFindingParams) (uuid.UUID, error)
 	// The whole push state of one blob in one statement (queued, failed).
 	UpsertImageBlobPush(ctx context.Context, arg UpsertImageBlobPushParams) error
 	// The settings are one row (id is always true): the whole entity is written in

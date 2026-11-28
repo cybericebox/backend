@@ -22,7 +22,10 @@ type DataExport struct {
 	AdminActionAddresses []ExportAdminActionAddress
 	// LabClientAddresses are the public addresses the person was seen from on a laboratory entry (web, console, VPN) in
 	// the last 90 days, with the event and the team they were in.
-	LabClientAddresses   []ExportLabClientAddress
+	LabClientAddresses []ExportLabClientAddress
+	// FairPlayFindings are the fair play findings that name the person (addresses compared by the system to warn the
+	// organizers of shared or mismatched addresses), with the addresses behind them. Staff notes are not included.
+	FairPlayFindings     []ExportFairPlayFinding
 	Participations       []ExportParticipation
 	EventStaffRoles      []ExportEventRole
 	FlagSubmissions      []ExportFlagSubmission
@@ -121,6 +124,29 @@ type ExportLabClientAddress struct {
 	TeamName    string     `json:",omitempty"`
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
+}
+
+type ExportFairPlayFinding struct {
+	Kind             string
+	Strength         string
+	Reason           string
+	EventName        string `json:",omitempty"`
+	DistinctNetworks int
+	Submissions      int
+	LabTouches       int
+	WindowFrom       time.Time
+	WindowTo         time.Time
+	RecordedAt       time.Time
+	Addresses        []ExportFairPlayAddress
+}
+
+type ExportFairPlayAddress struct {
+	Surface     string
+	Address     string
+	Network     string
+	FirstSeenAt time.Time
+	LastSeenAt  time.Time
+	Touches     int
 }
 
 type ExportFormAnswer struct {

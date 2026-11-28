@@ -326,6 +326,16 @@ WITH batch AS (
     UPDATE admin_audit_log SET ip = NULL WHERE actor_id IN (SELECT id FROM batch) AND ip IS NOT NULL
 ), lab_addresses AS (
     DELETE FROM lab_client_addresses WHERE user_id IN (SELECT id FROM batch)
+), fairplay_evidence AS (
+    -- The fair play address evidence and footprints of the person go; the staff part of a finding keeps its teams and
+    -- counts and loses the person link.
+    DELETE FROM fairplay_address_evidence WHERE user_id IN (SELECT id FROM batch)
+), fairplay_footprints AS (
+    DELETE FROM fairplay_address_footprints WHERE user_id IN (SELECT id FROM batch)
+), fairplay_findings AS (
+    UPDATE fairplay_address_findings f
+    SET user_ids = ARRAY(SELECT x FROM unnest(f.user_ids) x WHERE x NOT IN (SELECT id FROM batch))
+    WHERE f.user_ids && ARRAY(SELECT id FROM batch)
 )
 UPDATE users
 SET personal_data_purged_at = sqlc.arg(purged_at)::timestamptz,

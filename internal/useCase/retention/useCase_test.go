@@ -67,6 +67,9 @@ func (s *fakeStore) PurgeSignInAttempts(_ context.Context, before time.Time, _ i
 func (s *fakeStore) PurgeLabClientAddresses(_ context.Context, before time.Time, _ int32) (int64, error) {
 	return s.purge("lab_client_addresses", before)
 }
+func (s *fakeStore) PurgeFairplayAddresses(_ context.Context, before time.Time, _ int32) (int64, error) {
+	return s.purge("fairplay_addresses", before)
+}
 func (s *fakeStore) PurgeEventLabObservations(_ context.Context, before time.Time, _ int32) (int64, error) {
 	return s.purge("lab", before)
 }
@@ -348,7 +351,7 @@ func TestEnforceDataRetention_DrainsBatchesWithPolicyCutoffs(t *testing.T) {
 		"dispatches": want.DispatchesCreatedBefore, "signals": want.SignalsCreatedBefore, "analytics": want.AnalyticsEventsEndedBefore, "answers": want.EventsEndedBefore, "deleted": now,
 		"invitations": want.InvitationsExpiredBefore, "pending": want.PendingAccountsCreatedBefore,
 		"answer_files": want.EventsEndedBefore, "unused_answer_files": want.UnusedAnswerFilesCreatedBefore,
-		"sign_in_attempts": want.ClientAddressesBefore, "attempt_addresses": want.ClientAddressesBefore, "audit_addresses": want.ClientAddressesBefore, "lab_client_addresses": want.ClientAddressesBefore,
+		"sign_in_attempts": want.ClientAddressesBefore, "attempt_addresses": want.ClientAddressesBefore, "audit_addresses": want.ClientAddressesBefore, "lab_client_addresses": want.ClientAddressesBefore, "fairplay_addresses": want.ClientAddressesBefore,
 	} {
 		if !store.cutoffs[name].Equal(cutoff) {
 			t.Errorf("%s cutoff: got %s, want %s", name, store.cutoffs[name], cutoff)

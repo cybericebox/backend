@@ -828,6 +828,100 @@
                 }
             }
         },
+        "/admin/fairplay/findings": {
+            "get": {
+                "description": "Recorded by the address scan, shadow mode included. Platform admins only; the addresses behind a finding are a separate read.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Fair play address findings of one event (the staff part: no address)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the event",
+                        "name": "eventID",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/fairplay.listResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/fairplay/findings/{findingID}/evidence": {
+            "get": {
+                "description": "Personal data, kept 90 days. Platform admins with platform.addresses.read only; every read is written to the admin journal. The person reads the same rows in the data export.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "The addresses behind one fair play finding",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the finding",
+                        "name": "findingID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/fairplay.evidenceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/analytics/events": {
             "get": {
                 "description": "Events created and started and registrations per day of the period, events by lifecycle status, the newest events of the period with participants, teams, solves, completion rate and duration (at most EventsLimit; EventsTotal is the full count), and the next scheduled events. Aggregates only, the moderators team is not counted.",
@@ -45119,6 +45213,107 @@
                 "VersionStatusCheckpoint"
             ]
         },
+        "fairplay.evidenceItem": {
+            "type": "object",
+            "properties": {
+                "Address": {
+                    "type": "string"
+                },
+                "FirstSeenAt": {
+                    "type": "string"
+                },
+                "LastSeenAt": {
+                    "type": "string"
+                },
+                "Network": {
+                    "type": "string"
+                },
+                "Surface": {
+                    "type": "string"
+                },
+                "Touches": {
+                    "type": "integer"
+                },
+                "UserID": {
+                    "type": "string"
+                }
+            }
+        },
+        "fairplay.evidenceResponse": {
+            "type": "object",
+            "properties": {
+                "Evidence": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/fairplay.evidenceItem"
+                    }
+                }
+            }
+        },
+        "fairplay.findingItem": {
+            "type": "object",
+            "properties": {
+                "ClusterLabel": {
+                    "type": "string"
+                },
+                "DistinctNetworks": {
+                    "type": "integer"
+                },
+                "ID": {
+                    "type": "string"
+                },
+                "Kind": {
+                    "type": "string"
+                },
+                "LabTouches": {
+                    "type": "integer"
+                },
+                "Reason": {
+                    "type": "string"
+                },
+                "Strength": {
+                    "type": "string"
+                },
+                "Submissions": {
+                    "type": "integer"
+                },
+                "TeamIDs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "UpdatedAt": {
+                    "type": "string"
+                },
+                "UserIDs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "VenueNetworkExcluded": {
+                    "type": "boolean"
+                },
+                "WindowFrom": {
+                    "type": "string"
+                },
+                "WindowTo": {
+                    "type": "string"
+                }
+            }
+        },
+        "fairplay.listResponse": {
+            "type": "object",
+            "properties": {
+                "Findings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/fairplay.findingItem"
+                    }
+                }
+            }
+        },
         "imageRegistry.checkResponse": {
             "type": "object",
             "properties": {
@@ -51434,6 +51629,13 @@
                         "$ref": "#/definitions/userModel.ExportEventRole"
                     }
                 },
+                "fairPlayFindings": {
+                    "description": "FairPlayFindings are the fair play findings that name the person (addresses compared by the system to warn the\norganizers of shared or mismatched addresses), with the addresses behind them. Staff notes are not included.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/userModel.ExportFairPlayFinding"
+                    }
+                },
                 "flagSubmissions": {
                     "type": "array",
                     "items": {
@@ -51534,6 +51736,70 @@
                 "role": {
                     "type": "integer",
                     "format": "int32"
+                }
+            }
+        },
+        "userModel.ExportFairPlayAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "firstSeenAt": {
+                    "type": "string"
+                },
+                "lastSeenAt": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "surface": {
+                    "type": "string"
+                },
+                "touches": {
+                    "type": "integer"
+                }
+            }
+        },
+        "userModel.ExportFairPlayFinding": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/userModel.ExportFairPlayAddress"
+                    }
+                },
+                "distinctNetworks": {
+                    "type": "integer"
+                },
+                "eventName": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "labTouches": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "recordedAt": {
+                    "type": "string"
+                },
+                "strength": {
+                    "type": "string"
+                },
+                "submissions": {
+                    "type": "integer"
+                },
+                "windowFrom": {
+                    "type": "string"
+                },
+                "windowTo": {
+                    "type": "string"
                 }
             }
         },

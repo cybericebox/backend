@@ -10309,6 +10309,72 @@ definitions:
     - VersionStatusPublished
     - VersionStatusUnpublished
     - VersionStatusCheckpoint
+  fairplay.evidenceItem:
+    properties:
+      Address:
+        type: string
+      FirstSeenAt:
+        type: string
+      LastSeenAt:
+        type: string
+      Network:
+        type: string
+      Surface:
+        type: string
+      Touches:
+        type: integer
+      UserID:
+        type: string
+    type: object
+  fairplay.evidenceResponse:
+    properties:
+      Evidence:
+        items:
+          $ref: '#/definitions/fairplay.evidenceItem'
+        type: array
+    type: object
+  fairplay.findingItem:
+    properties:
+      ClusterLabel:
+        type: string
+      DistinctNetworks:
+        type: integer
+      ID:
+        type: string
+      Kind:
+        type: string
+      LabTouches:
+        type: integer
+      Reason:
+        type: string
+      Strength:
+        type: string
+      Submissions:
+        type: integer
+      TeamIDs:
+        items:
+          type: string
+        type: array
+      UpdatedAt:
+        type: string
+      UserIDs:
+        items:
+          type: string
+        type: array
+      VenueNetworkExcluded:
+        type: boolean
+      WindowFrom:
+        type: string
+      WindowTo:
+        type: string
+    type: object
+  fairplay.listResponse:
+    properties:
+      Findings:
+        items:
+          $ref: '#/definitions/fairplay.findingItem'
+        type: array
+    type: object
   imageRegistry.checkResponse:
     properties:
       AttemptedAt:
@@ -14616,6 +14682,13 @@ definitions:
         items:
           $ref: '#/definitions/userModel.ExportEventRole'
         type: array
+      fairPlayFindings:
+        description: |-
+          FairPlayFindings are the fair play findings that name the person (addresses compared by the system to warn the
+          organizers of shared or mismatched addresses), with the addresses behind them. Staff notes are not included.
+        items:
+          $ref: '#/definitions/userModel.ExportFairPlayFinding'
+        type: array
       flagSubmissions:
         items:
           $ref: '#/definitions/userModel.ExportFlagSubmission'
@@ -14688,6 +14761,48 @@ definitions:
       role:
         format: int32
         type: integer
+    type: object
+  userModel.ExportFairPlayAddress:
+    properties:
+      address:
+        type: string
+      firstSeenAt:
+        type: string
+      lastSeenAt:
+        type: string
+      network:
+        type: string
+      surface:
+        type: string
+      touches:
+        type: integer
+    type: object
+  userModel.ExportFairPlayFinding:
+    properties:
+      addresses:
+        items:
+          $ref: '#/definitions/userModel.ExportFairPlayAddress'
+        type: array
+      distinctNetworks:
+        type: integer
+      eventName:
+        type: string
+      kind:
+        type: string
+      labTouches:
+        type: integer
+      reason:
+        type: string
+      recordedAt:
+        type: string
+      strength:
+        type: string
+      submissions:
+        type: integer
+      windowFrom:
+        type: string
+      windowTo:
+        type: string
     type: object
   userModel.ExportFlagSubmission:
     properties:
@@ -15417,6 +15532,65 @@ paths:
       summary: Live stream of recorded errors (super admin, Server-Sent Events)
       tags:
       - error-journal
+  /admin/fairplay/findings:
+    get:
+      description: Recorded by the address scan, shadow mode included. Platform admins
+        only; the addresses behind a finding are a separate read.
+      parameters:
+      - description: the event
+        in: query
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/fairplay.listResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 'Fair play address findings of one event (the staff part: no address)'
+      tags:
+      - admin
+  /admin/fairplay/findings/{findingID}/evidence:
+    get:
+      description: Personal data, kept 90 days. Platform admins with platform.addresses.read
+        only; every read is written to the admin journal. The person reads the same
+        rows in the data export.
+      parameters:
+      - description: the finding
+        in: path
+        name: findingID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/fairplay.evidenceResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: The addresses behind one fair play finding
+      tags:
+      - admin
   /analytics/events:
     get:
       description: Events created and started and registrations per day of the period,
