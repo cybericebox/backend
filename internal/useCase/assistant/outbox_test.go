@@ -347,6 +347,34 @@ func TestAnAnswerWaitsForTheNextStream(t *testing.T) {
 	}
 }
 
+// The answer went up a stream the brain then ended and was lost (a send on an ended stream can look sent); the brain's resend on
+// the new stream comes while the handling has not freed its slot yet, so it is skipped as a duplicate. The request must still be
+// answered, on the new stream, or nothing ever answers it. Deterministic: the handling is held between its answer and the freeing of
+// its slot; a marker request pushed after the stream was replaced is answered only after the resend of d1 (sent before it on the
+// same stream) was read and skipped.
+func TestAResendSkippedWhileTheLostAnswerIsStillBeingHandledIsAnsweredOnTheNewStream(t *testing.T) {
+	stats := &blockingStats{release: make(chan struct{})}
+	close(stats.release)
+	o := newOutboxRigWith(t, func(d *assistant.Dependencies) { d.Stats = stats }, dataFrame("d1"))
+	answered, hold := make(chan struct{}), make(chan struct{})
+	var first sync.Once
+	o.uc.AfterAnswer(func(id string) {
+		if id == "d1" {
+			first.Do(func() { close(answered); <-hold })
+		}
+	})
+	o.brain.fake.Outbox.LoseAnswers(1)
+	o.run(t)
+	<-answered // the answer is sent (and lost); the slot is still held
+	eventually(t, "the answer to be lost", func() bool { return o.brain.fake.Outbox.Lost() == 1 })
+	o.brain.fake.Outbox.DropStream()
+	eventually(t, "the new stream", func() bool { return o.brain.watchCount() >= 2 })
+	o.brain.add(req(2, "marker", "teleport"))
+	eventually(t, "the marker answered: the resend of d1 before it was read", func() bool { return len(o.brain.answered("marker")) == 1 })
+	close(hold)
+	eventually(t, "d1 answered on the new stream", func() bool { return len(o.brain.answered("d1")) >= 1 })
+}
+
 func TestTheWatcherStopsWhenLeadershipIsLost(t *testing.T) {
 	o := newOutboxRig(t)
 	stop := o.run(t)
