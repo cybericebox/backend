@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"time"
 
 	"github.com/gofrs/uuid"
 )
@@ -15,6 +16,9 @@ type EffectiveKeys struct {
 	// Events: every event where the caller holds an event grant, with the event keys effective there (a platform
 	// grant that reaches every event adds its keys).
 	Events map[uuid.UUID][]Key
+	// NextExpiry is the nearest end of a live grant that has one (zero: none). The effective set changes at that
+	// moment without the access version moving, so the ETag of the answer carries it.
+	NextExpiry time.Time
 }
 
 // Effective lists the effective keys of the subject. Catalogue order, so the answer is stable.
@@ -32,6 +36,7 @@ func (e *Evaluator) Effective(ctx context.Context, s Subject) (EffectiveKeys, er
 			return out, err
 		}
 	}
+	out.NextExpiry = nextExpiry(now, platform, events)
 	for _, spec := range catalogue {
 		k := spec.Key
 		switch {
@@ -71,6 +76,22 @@ func (e *Evaluator) Effective(ctx context.Context, s Subject) (EffectiveKeys, er
 		out.Events[id] = sortByCatalogue(keys)
 	}
 	return out, nil
+}
+
+func nextExpiry(now time.Time, platform []Grant, events map[uuid.UUID][]Grant) time.Time {
+	var next time.Time
+	consider := func(grants []Grant) {
+		for _, g := range grants {
+			if g.Live(now) && !g.ExpiresAt.IsZero() && (next.IsZero() || g.ExpiresAt.Before(next)) {
+				next = g.ExpiresAt
+			}
+		}
+	}
+	consider(platform)
+	for _, grants := range events {
+		consider(grants)
+	}
+	return next
 }
 
 func appendKeyOnce(keys []Key, k Key) []Key {

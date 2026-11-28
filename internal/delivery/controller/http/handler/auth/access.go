@@ -3,6 +3,7 @@ package auth
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
@@ -45,7 +46,9 @@ func (h *Handler) getAccess(ctx *gin.Context) {
 		response.AbortWithError(ctx, model.ErrPlatform.WithError(err).WithMessage("Failed to read access").Err())
 		return
 	}
-	etag := `"` + strconv.FormatInt(claims.AccessVersion, 10) + `"`
+	// The version moves with every change of a grant; an expiry changes the set without it, so the next expiry is part of
+	// the tag.
+	etag := `"` + strconv.FormatInt(claims.AccessVersion, 10) + "-" + strconv.FormatInt(expiryStamp(eff.NextExpiry), 10) + `"`
 	ctx.Header("Cache-Control", "private, no-store")
 	ctx.Header("ETag", etag)
 	if ctx.GetHeader("If-None-Match") == etag {
@@ -53,4 +56,12 @@ func (h *Handler) getAccess(ctx *gin.Context) {
 		return
 	}
 	response.AbortWithData(ctx, accessResponse{Version: claims.AccessVersion, Platform: eff.Platform, Events: eff.Events})
+}
+
+// expiryStamp is the next expiry as a number; 0 when no grant expires.
+func expiryStamp(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }

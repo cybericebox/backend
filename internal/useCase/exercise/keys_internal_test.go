@@ -153,3 +153,45 @@ func TestActorWithoutASessionKeepsTheGate(t *testing.T) {
 		t.Fatalf("the gate must decide for an actor without a session: %v", err)
 	}
 }
+
+// A platform key such as exercises.update acts only on tasks the holder can see (spec §5.4): a catalog_editor does not
+// open a task that is not readable by them; the global catalog manager (exercises.all.read) sees every task.
+func TestPlatformKeysActOnlyOnVisibleTasks(t *testing.T) {
+	event := uuid.Must(uuid.NewV7())
+	task := postgres.Exercise{ID: uuid.Must(uuid.NewV7()), Name: "task", Scope: int16(exerciseModel.ScopeCatalog)}
+	for _, tc := range []struct {
+		name     string
+		role     authz.RoleName
+		readable bool
+		want     bool
+	}{
+		{"catalog_editor, invisible task", authz.CatalogEditor, false, false},
+		{"catalog_editor, visible task", authz.CatalogEditor, true, true},
+		{"catalog_manager sees every task", authz.CatalogManager, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := uuid.Must(uuid.NewV7())
+			q := postgresMocks.NewMockQuerier(gomock.NewController(t))
+			q.EXPECT().GetExerciseByID(gomock.Any(), task.ID).Return(task, nil).AnyTimes()
+			q.EXPECT().ListUserEventMemberships(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			q.EXPECT().IsExerciseReadableBy(gomock.Any(), gomock.Any()).Return(tc.readable, nil).AnyTimes()
+			uc := &ExerciseUseCase{exercises: exerciseRepo.New(q)}
+			actor := Actor{UserID: user, Role: rbac.RoleUser}
+			ctx := authztest.Context(context.Background(), authz.ModeKeys, authztest.Platform(tc.role), user, rbac.RoleUser)
+			_ = event
+			for name, action := range map[string]Action{"Write": ActionWrite, "Publish": ActionPublish, "Delete": ActionDelete} {
+				holds := map[string]bool{"Write": true, "Publish": true, "Delete": true}
+				if tc.role == authz.CatalogEditor {
+					holds["Delete"] = false // catalog_editor holds no delete key at all
+				}
+				_, err := uc.AuthorizeExercise(ctx, actor, task.ID, action)
+				if want := tc.want && holds[name]; (err == nil) != want {
+					t.Errorf("%s: allowed=%v, want %v (%v)", name, err == nil, want, err)
+				}
+			}
+			if err := uc.AuthorizeExport(ctx, actor, []uuid.UUID{task.ID}); (err == nil) != tc.want {
+				t.Errorf("AuthorizeExport: allowed=%v, want %v", err == nil, tc.want)
+			}
+		})
+	}
+}

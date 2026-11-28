@@ -435,8 +435,8 @@ func (u *ExerciseUseCase) RequireAuthor(ctx context.Context, actor Actor) error 
 		}
 		return u.managesAnyEvent(ctx, actor)
 	}, func(h authz.Holds) (bool, error) {
-		// The author-level keys of the route declarations: create or update, in the catalog or in some event.
-		for _, k := range []authz.Key{authz.ExercisesCreate, authz.ExercisesUpdate, authz.EventExercisesCreate, authz.EventExercisesUpdate} {
+		// Whoever may create tasks somewhere: exercises.create at the platform, or event.exercises.create in some event.
+		for _, k := range []authz.Key{authz.ExercisesCreate, authz.EventExercisesCreate} {
 			if held, err := h.Anywhere(k); err != nil || held {
 				return held, err
 			}
@@ -483,7 +483,16 @@ func (u *ExerciseUseCase) AuthorizeExport(ctx context.Context, actor Actor, ids 
 		return gateErr == nil, nil
 	}, func(h authz.Holds) (bool, error) {
 		if held, err := h.Platform(authz.ExercisesExport); err != nil || held {
-			return held, err
+			if err != nil || !held {
+				return held, err
+			}
+			// exercises.export acts only on tasks the holder can see.
+			for _, id := range ids {
+				if visible, visErr := u.visibleToHolder(ctx, h, id, actor.UserID); visErr != nil || !visible {
+					return false, visErr
+				}
+			}
+			return true, nil
 		}
 		for _, id := range ids {
 			e, getErr := u.exercises.GetByID(ctx, id)

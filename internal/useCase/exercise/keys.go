@@ -124,6 +124,15 @@ func (u *ExerciseUseCase) refinePermissions(ctx context.Context, actor Actor, ow
 	return legacy
 }
 
+// visibleToHolder: the holder of a platform key sees the task: exercises.all.read sees every task, anyone else the
+// tasks readable by them (the audience rule of the task, exercise_readable_by).
+func (u *ExerciseUseCase) visibleToHolder(ctx context.Context, h authz.Holds, id, user uuid.UUID) (bool, error) {
+	if all, err := h.Platform(authz.ExercisesAllRead); err != nil || all {
+		return all, err
+	}
+	return u.exercises.ReadableBy(ctx, id, user)
+}
+
 // authorizeExerciseByKeys is AuthorizeExercise by key: a platform key gives the action on every task; otherwise an
 // event task needs the event key at its owner event (the owner of the object, not "any event"); a catalog task keeps the
 // readable-by rule for the published version.
@@ -149,6 +158,15 @@ func (u *ExerciseUseCase) authorizeExerciseByKeys(ctx context.Context, actor Act
 		return fail(err)
 	}
 	if held {
+		// A platform key such as exercises.update acts only on tasks the holder can see (spec §5.4, decision 13);
+		// exercises.all.read sees every task, the read action is the all-read key itself.
+		if action != ActionRead && action != ActionReadPublished {
+			if visible, visErr := u.visibleToHolder(ctx, h, id, actor.UserID); visErr != nil {
+				return fail(visErr)
+			} else if !visible {
+				return Access{}, exerciseModel.ErrExerciseForbidden.Err()
+			}
+		}
 		flags, flagsErr := h.Platform(authz.ExercisesFlagsRead)
 		if flagsErr != nil {
 			return fail(flagsErr)

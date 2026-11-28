@@ -275,6 +275,7 @@ type (
 		UpdateResultsSettings(ctx context.Context, eventID uuid.UUID, visibility eventConfigModel.Visibility, in eventConfigModel.ResultsSettings, by uuid.UUID) (eventUseCase.ResultsSettingsView, error)
 		SetResultsOpened(ctx context.Context, eventID uuid.UUID, opened bool, by uuid.UUID) (eventUseCase.ResultsSettingsView, error)
 		RequireManageEvent(ctx context.Context, eventID, userID uuid.UUID) error
+		RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, key authz.Key) error
 		RequireReadEvent(ctx context.Context, eventID, userID uuid.UUID) error
 	}
 )
@@ -1560,17 +1561,9 @@ func (h *Handler) bulkUpdateChallengeScoring(ctx *gin.Context) {
 	response.AbortWithData(ctx, gin.H{"updated": len(req.ChallengeIDs)})
 }
 
-// keyedManage is the optional port of a use case that decides a manage check by a named key (RequireManageEventFor).
-type keyedManage interface {
-	RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, key authz.Key) error
-}
-
 // requireManageFor is RequireManageEvent for a decision that needs a more specific key than the route's.
 func (h *Handler) requireManageFor(ctx context.Context, eventID, userID uuid.UUID, key authz.Key) error {
-	if k, ok := h.useCase.(keyedManage); ok {
-		return k.RequireManageEventFor(ctx, eventID, userID, key)
-	}
-	return h.useCase.RequireManageEvent(ctx, eventID, userID)
+	return h.useCase.RequireManageEventFor(ctx, eventID, userID, key)
 }
 
 func (h *Handler) requireManage(ctx *gin.Context) {
@@ -1672,7 +1665,8 @@ func (h *Handler) getManagementAccess(ctx *gin.Context) {
 		response.AbortWithUnauthenticated(ctx)
 		return
 	}
-	err := h.useCase.RequireManageEvent(ctx, id, claims.UserID)
+	// CanManage is asked by key, not by the route: the route admits every reader, and a reader may not manage.
+	err := h.requireManageFor(ctx, id, claims.UserID, authz.EventSettingsUpdate)
 	if err != nil && !errors.Is(err, eventManagerModel.ErrEventManagementForbidden.Err()) {
 		response.AbortWithError(ctx, err)
 		return
