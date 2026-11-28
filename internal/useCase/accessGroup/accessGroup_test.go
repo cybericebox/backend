@@ -552,3 +552,24 @@ func TestShorteningARegrantNeedsTheDeleteKey(t *testing.T) {
 	_, err := h.uc.GrantToGroup(ctx, g, accessGroup.GrantInput{Role: authz.CatalogReader, Scope: authz.ScopePlatform, ExpiresAt: &soon})
 	require.NoError(t, err)
 }
+
+// onlyKey holds one key and nothing else.
+type onlyKey struct {
+	authz.Authorizer
+	key authz.Key
+}
+
+func (o onlyKey) Check(_ context.Context, _ authz.Subject, k authz.Key, _ authz.Scope) (bool, error) {
+	return k == o.key, nil
+}
+
+func TestRevokeNeedsTheRoleTheCallerRemoves(t *testing.T) {
+	h, ctx := setup(authz.SuperAdmin, nil)
+	uc := accessGroup.New(h.repo, fakeWorker{h.repo, h.uow}, onlyKey{key: authz.AccessGrantsDelete}, func() time.Time { return clock })
+	g := h.repo.addGroup(false)
+	grant := id()
+	h.repo.grants = []postgres.ListAccessGroupGrantsRow{{ID: grant, ScopeType: "platform", RoleKey: string(authz.Sysadmin)}}
+	isErr(t, uc.RevokeFromGroup(ctx, g, grant), accessGroupModel.ErrNotHeld)
+	assert.Len(t, h.repo.grants, 1)
+	assert.Zero(t, h.uow.saved)
+}

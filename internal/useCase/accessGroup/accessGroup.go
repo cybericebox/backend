@@ -736,6 +736,12 @@ func (u *Groups) RevokeFromGroup(ctx context.Context, groupID, grantID uuid.UUID
 	if err := u.lockGroup(txCtx, repo, s, groupID, false); err != nil {
 		return err
 	}
+	// The delegation rule also holds for a removal: a caller who does not hold the role cannot take it from a group.
+	if role, ok := authz.BuiltinRole(authz.RoleName(found.RoleKey)); ok {
+		if err := u.requireHolds(ctx, s, role, scope); err != nil {
+			return err
+		}
+	}
 	if found.EventID.Valid {
 		_, err = repo.DeleteGroupEventGrant(txCtx, postgres.DeleteGroupEventGrantParams{ID: grantID, GroupID: groupID})
 	} else {
