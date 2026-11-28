@@ -911,6 +911,9 @@ type Querier interface {
 	HasActiveEventLabRuntimeSelection(ctx context.Context, arg HasActiveEventLabRuntimeSelectionParams) (bool, error)
 	HasEventLabRetentionPin(ctx context.Context, arg HasEventLabRetentionPinParams) (bool, error)
 	HasIncompleteRequiredEventFormDelivery(ctx context.Context, arg HasIncompleteRequiredEventFormDeliveryParams) (bool, error)
+	// Whether a person holds any live staff grant at an event, their own or through a group that is not archived. An
+	// event grant is staff by definition: staff run the event and do not compete in it.
+	HasLiveEventAccessGrant(ctx context.Context, arg HasLiveEventAccessGrantParams) (bool, error)
 	// Whether any notification (open or closed) was ever delivered for the subject: an alert raised once per subject.
 	InboxSubjectExists(ctx context.Context, subjectRef string) (bool, error)
 	InsertAccessGroupLog(ctx context.Context, arg InsertAccessGroupLogParams) error

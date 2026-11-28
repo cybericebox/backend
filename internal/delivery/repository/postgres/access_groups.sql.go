@@ -190,6 +190,36 @@ func (q *Queries) GetAccessGroup(ctx context.Context, id uuid.UUID) (GetAccessGr
 	return i, err
 }
 
+const hasLiveEventAccessGrant = `-- name: HasLiveEventAccessGrant :one
+SELECT (EXISTS (SELECT 1
+                FROM event_access_grants g
+                WHERE g.event_id = $1
+                  AND g.subject_type = 'user'
+                  AND g.subject_id = $2
+                  AND (g.expires_at IS NULL OR g.expires_at > now()))
+    OR EXISTS (SELECT 1
+               FROM event_access_grants g
+                        JOIN access_group_members m ON m.group_id = g.subject_id AND m.user_id = $2
+                        JOIN access_groups ag ON ag.id = g.subject_id AND ag.archived_at IS NULL
+               WHERE g.event_id = $1
+                 AND g.subject_type = 'group'
+                 AND (g.expires_at IS NULL OR g.expires_at > now())))::boolean AS held
+`
+
+type HasLiveEventAccessGrantParams struct {
+	EventID uuid.UUID `json:"event_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+// Whether a person holds any live staff grant at an event, their own or through a group that is not archived. An
+// event grant is staff by definition: staff run the event and do not compete in it.
+func (q *Queries) HasLiveEventAccessGrant(ctx context.Context, arg HasLiveEventAccessGrantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLiveEventAccessGrant, arg.EventID, arg.UserID)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const insertAccessGroupLog = `-- name: InsertAccessGroupLog :exec
 INSERT INTO access_grant_log (actor_id, action, scope_type, event_id, subject_type, subject_id, group_id, role_key, reason)
 VALUES ($1, $2, $3, $4, $5,

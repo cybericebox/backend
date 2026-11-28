@@ -9,6 +9,7 @@ import (
 
 	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/accessGrantRepo"
+	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
 	"github.com/cybericebox/backend/internal/testhelpers"
 )
 
@@ -182,4 +183,45 @@ func TestAccessGroups_NameIsUniqueWhileLive(t *testing.T) {
 	}
 	agExec(t, db, `UPDATE access_groups SET archived_at = now() WHERE id = $1`, first)
 	agExec(t, db, `INSERT INTO access_groups (name) VALUES ('Jury')`)
+}
+
+// Staff through a grant: the person's own live grant or one of a non-archived group they belong to, at that event only.
+func TestAccessGroups_HasLiveEventAccessGrant(t *testing.T) {
+	db := testhelpers.SetupTestDB(t)
+	event := mustSeedEventForParticipants(t, db, "group-staff")
+	other := mustSeedEventForParticipants(t, db, "group-staff-other")
+	person := mustSeedUser(t, db, "group-staff@test.test")
+	group := agGroup(t, db, "Staff")
+	held := func(e uuid.UUID) bool {
+		ok, err := db.Queries.HasLiveEventAccessGrant(context.Background(), postgres.HasLiveEventAccessGrantParams{EventID: e, UserID: person})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if held(event.ID) {
+		t.Fatal("no grant, not staff")
+	}
+	agExec(t, db, `INSERT INTO event_access_grants (event_id, subject_type, subject_id, role_key) VALUES ($1, 'group', $2, 'event_observer')`, event.ID, group)
+	if held(event.ID) {
+		t.Fatal("a group the person is not in grants nothing")
+	}
+	agExec(t, db, `INSERT INTO access_group_members (group_id, user_id) VALUES ($1, $2)`, group, person)
+	if !held(event.ID) || held(other.ID) {
+		t.Fatal("staff through the group at this event only")
+	}
+	agExec(t, db, `UPDATE access_groups SET archived_at = now() WHERE id = $1`, group)
+	if held(event.ID) {
+		t.Fatal("an archived group grants nothing")
+	}
+	agExec(t, db, `UPDATE access_groups SET archived_at = NULL WHERE id = $1`, group)
+	agExec(t, db, `DELETE FROM event_access_grants WHERE subject_id = $1`, group)
+	agExec(t, db, `INSERT INTO event_access_grants (event_id, subject_id, role_key, expires_at) VALUES ($1, $2, 'event_observer', now() - interval '1 hour')`, event.ID, person)
+	if held(event.ID) {
+		t.Fatal("an expired grant is not staff")
+	}
+	agExec(t, db, `UPDATE event_access_grants SET expires_at = NULL WHERE subject_id = $1`, person)
+	if !held(event.ID) {
+		t.Fatal("the person's own live grant is staff")
+	}
 }

@@ -152,3 +152,20 @@ SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND delet
 INSERT INTO access_grant_log (actor_id, action, scope_type, event_id, subject_type, subject_id, group_id, role_key, reason)
 VALUES (sqlc.narg(actor_id), sqlc.arg(action), sqlc.arg(scope_type), sqlc.narg(event_id), sqlc.arg(subject_type),
         sqlc.arg(subject_id), sqlc.narg(group_id), sqlc.arg(role_key), sqlc.arg(reason));
+
+-- name: HasLiveEventAccessGrant :one
+-- Whether a person holds any live staff grant at an event, their own or through a group that is not archived. An
+-- event grant is staff by definition: staff run the event and do not compete in it.
+SELECT (EXISTS (SELECT 1
+                FROM event_access_grants g
+                WHERE g.event_id = sqlc.arg(event_id)
+                  AND g.subject_type = 'user'
+                  AND g.subject_id = sqlc.arg(user_id)
+                  AND (g.expires_at IS NULL OR g.expires_at > now()))
+    OR EXISTS (SELECT 1
+               FROM event_access_grants g
+                        JOIN access_group_members m ON m.group_id = g.subject_id AND m.user_id = sqlc.arg(user_id)
+                        JOIN access_groups ag ON ag.id = g.subject_id AND ag.archived_at IS NULL
+               WHERE g.event_id = sqlc.arg(event_id)
+                 AND g.subject_type = 'group'
+                 AND (g.expires_at IS NULL OR g.expires_at > now())))::boolean AS held;

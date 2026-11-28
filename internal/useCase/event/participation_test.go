@@ -768,6 +768,42 @@ func TestSetIndividualParticipantHiddenUpdatesPersonalTeam(t *testing.T) {
 // participation read: the user holds no event-local management membership.
 func allowNonStaff(q *postgresMocks.MockQuerier) {
 	q.EXPECT().GetEventManager(gomock.Any(), gomock.Any()).Return(postgres.EventManager{}, pgx.ErrNoRows).AnyTimes()
+	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), gomock.Any()).Return(false, nil).AnyTimes()
+}
+
+// Staff by a grant only (to the person, or to a group they are in): event_managers has no row, the access grants do.
+func TestJoinEvent_StaffThroughAGrantIsRejected(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := newFormGateMock(ctrl)
+	uc := newUC(q)
+	eventID, userID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	expectJoinInfoEvent(q, eventID)
+	q.EXPECT().GetEventManager(gomock.Any(), gomock.Any()).Return(postgres.EventManager{}, pgx.ErrNoRows)
+	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), postgres.HasLiveEventAccessGrantParams{EventID: eventID, UserID: userID}).Return(true, nil)
+
+	_, err := uc.JoinEvent(context.Background(), eventID, userID)
+	if !errors.Is(err, participantModel.ErrStaffCannotParticipate.Err()) {
+		t.Fatalf("want ErrStaffCannotParticipate, got %v", err)
+	}
+}
+
+func TestGetJoinInfo_StaffThroughAGrantCannotRegister(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	q := newFormGateMock(ctrl)
+	uc := newUC(q)
+	eventID, userID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	q.EXPECT().GetEventParticipant(gomock.Any(), gomock.Any()).Return(postgres.EventParticipant{}, pgx.ErrNoRows)
+	q.EXPECT().GetEventManager(gomock.Any(), gomock.Any()).Return(postgres.EventManager{}, pgx.ErrNoRows)
+	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), gomock.Any()).Return(true, nil)
+	expectJoinInfoEvent(q, eventID)
+
+	v, err := uc.GetJoinInfo(context.Background(), eventID, userID)
+	if err != nil {
+		t.Fatalf("GetJoinInfo: %v", err)
+	}
+	if v.Participation.Register.Allowed || v.Participation.Register.Reason != event.ReasonStaff || !v.Participation.Staff {
+		t.Fatalf("staff through a grant must not be offered registration: %+v", v.Participation.Register)
+	}
 }
 
 // expectJoinInfoEvent answers the event and config reads GetJoinInfo adds to

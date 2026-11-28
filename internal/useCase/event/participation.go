@@ -119,10 +119,16 @@ func (u *EventUseCase) isEventStaff(ctx context.Context, eventID, userID uuid.UU
 	if err == nil {
 		return true, nil
 	}
-	if errors.Is(err, eventManagerModel.ErrEventManagerNotFound.Err()) || repositoryTools.IsObjectNotFoundError(err) || errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+	if !errors.Is(err, eventManagerModel.ErrEventManagerNotFound.Err()) && !repositoryTools.IsObjectNotFoundError(err) && !errors.Is(err, pgx.ErrNoRows) {
+		return false, model.ErrPlatform.WithError(err).WithMessage("Failed to check event staff membership").Err()
 	}
-	return false, model.ErrPlatform.WithError(err).WithMessage("Failed to check event staff membership").Err()
+	// A staff role granted only through the access grants, to the person or to a group they are in, makes them staff too
+	// (access groups, spec §5.1: staff cannot register). event_managers does not see it.
+	held, err := u.managers.HasLiveGrant(ctx, eventID, userID)
+	if err != nil {
+		return false, model.ErrPlatform.WithError(err).WithMessage("Failed to check event staff grants").Err()
+	}
+	return held, nil
 }
 
 func (u *EventUseCase) requireParticipantForm(ctx context.Context, eventID, userID uuid.UUID) error {

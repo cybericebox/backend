@@ -7666,6 +7666,21 @@ func (mr *MockQuerierMockRecorder) HasIncompleteRequiredEventFormDelivery(ctx, a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasIncompleteRequiredEventFormDelivery", reflect.TypeOf((*MockQuerier)(nil).HasIncompleteRequiredEventFormDelivery), ctx, arg)
 }
 
+// HasLiveEventAccessGrant mocks base method.
+func (m *MockQuerier) HasLiveEventAccessGrant(ctx context.Context, arg postgres.HasLiveEventAccessGrantParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasLiveEventAccessGrant", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasLiveEventAccessGrant indicates an expected call of HasLiveEventAccessGrant.
+func (mr *MockQuerierMockRecorder) HasLiveEventAccessGrant(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasLiveEventAccessGrant", reflect.TypeOf((*MockQuerier)(nil).HasLiveEventAccessGrant), ctx, arg)
+}
+
 // InboxSubjectExists mocks base method.
 func (m *MockQuerier) InboxSubjectExists(ctx context.Context, subjectRef string) (bool, error) {
 	m.ctrl.T.Helper()
