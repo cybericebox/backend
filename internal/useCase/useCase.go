@@ -43,6 +43,7 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/repository/resourceCalendarRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/retentionRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/revealDeclineRepo"
+	"github.com/cybericebox/backend/internal/delivery/repository/secondFactorRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/signalOutboxRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/testDeployRepo"
 	repositoryTools "github.com/cybericebox/backend/internal/delivery/repository/tools"
@@ -532,6 +533,7 @@ func NewUseCase(deps Dependencies) *UseCase {
 	authUC.SetInboxRequests(inboxRequests)
 	authUC.SetDraftKeyCipher(deps.PlatformCipher)
 	authUC.SetSecondFactorCipher(deps.PlatformCipher)
+	authUC.SetFactorJournal(secondFactorRepo.New(deps.Repo))
 	authUC.SetFactorUnitOfWork(postgres.NewUnitOfWorker[authUseCase.IRepository](deps.Repo.UoWFactory()))
 
 	// Inactive accounts leave through the same cascade as a deletion request.

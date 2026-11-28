@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/cybericebox/backend/internal/delivery/repository/sessionRepo"
 	repositoryTools "github.com/cybericebox/backend/internal/delivery/repository/tools"
 	"github.com/cybericebox/backend/internal/model"
 	"github.com/cybericebox/backend/internal/model/rbac"
@@ -48,19 +50,38 @@ func (u *AuthUseCase) ResetSuperAdminSecondFactor(ctx context.Context) error {
 	if !user.HasPassword() {
 		return ErrBreakGlassNoPassword
 	}
-	if err = u.factors.DeleteAll(ctx, user.ID); err != nil {
-		return model.ErrPlatform.WithError(err).WithMessage("Failed to remove the authenticator and the recovery codes").Err()
+	// One transaction with the account row locked: every factor goes, the sessions end and the journal row is written
+	// together, or nothing happens (a journal that cannot be written fails the command).
+	var revoked []sessionRepo.Revoked
+	err = u.inFactorChange(ctx, user.ID, func(ctx context.Context, tx factorTx) error {
+		if dErr := tx.factors.DeleteAll(ctx, user.ID); dErr != nil {
+			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to remove the authenticator and the recovery codes").Err()
+		}
+		if _, dErr := tx.passkeys.DeleteAll(ctx, user.ID); dErr != nil {
+			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to remove the passkeys").Err()
+		}
+		if dErr := tx.factors.ClearStepUps(ctx, user.ID); dErr != nil {
+			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to clear the step-ups").Err()
+		}
+		rows, dErr := tx.sessions.RevokeAllForUser(ctx, user.ID, u.lifetimes())
+		if dErr != nil {
+			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to end the sessions").Err()
+		}
+		revoked = rows
+		if dErr = tx.journal.RecordFactorEvent(ctx, secondFactorModel.JournalEvent{
+			Action: secondFactorModel.ActionBreakGlassReset, UserID: user.ID, At: time.Now(), Reason: "operator command",
+		}); dErr != nil {
+			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to journal the reset").Err()
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if _, err = u.passkeys.DeleteAll(ctx, user.ID); err != nil {
-		return model.ErrPlatform.WithError(err).WithMessage("Failed to remove the passkeys").Err()
-	}
-	if err = u.factors.ClearStepUps(ctx, user.ID); err != nil {
-		return model.ErrPlatform.WithError(err).WithMessage("Failed to clear the step-ups").Err()
-	}
-	if _, err = u.revokeAll(ctx, user.ID); err != nil {
+	// The committed revocations also reach this replica's set at once.
+	if _, err = u.noted(revoked, nil); err != nil {
 		return model.ErrPlatform.WithError(err).WithMessage("Failed to end the sessions").Err()
 	}
-	u.journal(ctx, secondFactorModel.ActionBreakGlassReset, user.ID, "operator command")
 	log.Warn().Str("user_id", user.ID.String()).Msg("Break-glass: the second factor of the super administrator was removed")
 	return nil
 }

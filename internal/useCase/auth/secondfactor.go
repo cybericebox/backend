@@ -11,6 +11,7 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/repository/passkeyRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
 	"github.com/cybericebox/backend/internal/delivery/repository/secondFactorRepo"
+	"github.com/cybericebox/backend/internal/delivery/repository/sessionRepo"
 	"github.com/cybericebox/backend/internal/limits"
 	"github.com/cybericebox/backend/internal/model"
 	authModel "github.com/cybericebox/backend/internal/model/auth"
@@ -126,20 +127,24 @@ func (u *AuthUseCase) journal(ctx context.Context, action secondFactorModel.Jour
 type factorTx struct {
 	factors  *secondFactorRepo.Repository
 	passkeys *passkeyRepo.Repository
+	sessions *sessionRepo.Repository
+	// journal writes in the same transaction when there is one.
+	journal IFactorJournal
 }
 
 // inFactorChange runs a change of the factors of the person in one transaction with their user row locked (SELECT ...
 // FOR UPDATE): two concurrent removals cannot both pass the last-factor guard.
 func (u *AuthUseCase) inFactorChange(ctx context.Context, userID uuid.UUID, change func(context.Context, factorTx) error) error {
 	if u.factorUnit == nil {
-		return change(ctx, factorTx{factors: u.factors, passkeys: u.passkeys})
+		return change(ctx, factorTx{factors: u.factors, passkeys: u.passkeys, sessions: u.sessions, journal: u.factorJournal})
 	}
 	txCtx, repo, unit, err := u.factorUnit.UnitOfWork(ctx)
 	if err != nil {
 		return model.ErrPlatform.WithError(err).WithMessage("Failed to begin the factor change").Err()
 	}
 	defer unit.Restore()
-	tx := factorTx{factors: secondFactorRepo.New(repo), passkeys: passkeyRepo.New(repo)}
+	factors := secondFactorRepo.New(repo)
+	tx := factorTx{factors: factors, passkeys: passkeyRepo.New(repo), sessions: sessionRepo.New(repo), journal: factors}
 	if err = tx.factors.LockUser(txCtx, userID); err != nil {
 		return model.ErrPlatform.WithError(err).WithMessage("Failed to lock the account").Err()
 	}
@@ -215,30 +220,17 @@ func (u *AuthUseCase) isSuperAdmin(ctx context.Context, userID uuid.UUID) (bool,
 	return user.Role == rbac.RoleSuperAdmin, nil
 }
 
-// factorSeenTTL is how long a super administrator's "has a second factor" answer is remembered in memory: the gate asks
-// on every request of that person. Only the positive answer is kept; the last factor of a super administrator cannot be
-// removed (guardLastFactor), so the answer goes stale only through the operator command (admin-reset-factor), which
-// the gate sees within this time.
-const factorSeenTTL = 30 * time.Second
-
 // EnrolmentRequired reports that the caller must enrol a second factor before anything else: a platform super
 // administrator without a confirmed authenticator app or a passkey that counts. It is asked on every request of a
-// super administrator (protection), so a positive answer ("has one") is cached for factorSeenTTL.
+// super administrator (protection) and never cached: a break-glass reset or a compromised passkey (made on another
+// replica) takes effect on the very next request.
 func (u *AuthUseCase) EnrolmentRequired(ctx context.Context, claims authModel.AuthClaims) (bool, error) {
 	if claims.Role != rbac.RoleSuperAdmin {
-		return false, nil
-	}
-	if at, ok := u.factorSeen.Load(claims.UserID); ok && time.Since(at.(time.Time)) < factorSeenTTL {
 		return false, nil
 	}
 	has, err := u.HasSecondFactor(ctx, claims.UserID)
 	if err != nil {
 		return false, err
-	}
-	if has {
-		u.factorSeen.Store(claims.UserID, time.Now())
-	} else {
-		u.factorSeen.Delete(claims.UserID)
 	}
 	return !has, nil
 }

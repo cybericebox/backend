@@ -111,8 +111,6 @@ type AuthUseCase struct {
 	factorJournal IFactorJournal
 	// factorUnit gives the factor changes their transaction (nil: none, isolated tests).
 	factorUnit postgres.IUnitOfWorker[IRepository]
-	// factorSeen remembers (user id -> time) a super administrator who was found to have a second factor (EnrolmentRequired).
-	factorSeen sync.Map
 	exports    *userExportRepo.Repository
 	tablePrefs *tablePrefsRepo.Repository
 	draftKeys  *draftKeyRepo.Repository

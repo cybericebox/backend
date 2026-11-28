@@ -159,3 +159,7 @@ SELECT EXISTS (SELECT 1 FROM user_totp) AS present;
 SELECT step_up_at, step_up_method
 FROM sessions
 WHERE id = $1;
+
+-- name: InsertFactorJournal :exec
+INSERT INTO factor_journal (user_id, action, at, reason)
+VALUES (sqlc.arg(user_id), sqlc.arg(action), sqlc.arg(at), sqlc.arg(reason));

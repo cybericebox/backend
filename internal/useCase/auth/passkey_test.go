@@ -24,6 +24,7 @@ import (
 	"github.com/cybericebox/backend/internal/useCase/auth"
 	liberr "github.com/cybericebox/backend/pkg/err"
 	"github.com/cybericebox/backend/pkg/password"
+	"github.com/cybericebox/backend/pkg/secret"
 	"github.com/cybericebox/backend/pkg/token"
 )
 
@@ -90,6 +91,13 @@ func newPasskeyEnv(t *testing.T, withPassword bool) *passkeyEnv {
 		},
 		Sessions: testSessions(t),
 	})
+	// The first passkey issues recovery codes, which need the platform key.
+	cipher, err := secret.New("k1:" + factorKeyOld)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.uc.SetSecondFactorCipher(cipher)
+	repo.EXPECT().ReplaceUserRecoveryCodes(gomock.Any(), gomock.Any()).AnyTimes().Return(int64(10), nil)
 	return e
 }
 

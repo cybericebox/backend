@@ -24,6 +24,7 @@ type Queries interface {
 	RefundUserTOTPAttempt(ctx context.Context, arg postgres.RefundUserTOTPAttemptParams) error
 	ClearUserStepUps(ctx context.Context, userID uuid.UUID) (int64, error)
 	LockUserForFactorChange(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	InsertFactorJournal(ctx context.Context, arg postgres.InsertFactorJournalParams) error
 	UserTOTPExists(ctx context.Context) (bool, error)
 	DeleteUserTOTP(ctx context.Context, arg postgres.DeleteUserTOTPParams) (int64, error)
 	ReplaceUserRecoveryCodes(ctx context.Context, arg postgres.ReplaceUserRecoveryCodesParams) (int64, error)
@@ -161,6 +162,14 @@ func (r *Repository) ClearStepUps(ctx context.Context, userID uuid.UUID) error {
 func (r *Repository) LockUser(ctx context.Context, userID uuid.UUID) error {
 	_, err := r.q.LockUserForFactorChange(ctx, userID)
 	return err
+}
+
+// RecordFactorEvent stores one factor.* event in factor_journal (the use case's IFactorJournal). In a transaction it
+// commits or rolls back with the change.
+func (r *Repository) RecordFactorEvent(ctx context.Context, e secondFactorModel.JournalEvent) error {
+	return r.q.InsertFactorJournal(ctx, postgres.InsertFactorJournalParams{
+		UserID: e.UserID, Action: string(e.Action), At: e.At, Reason: e.Reason,
+	})
 }
 
 // AnyTOTP reports whether any authenticator secret is stored (the start-up check of the platform key).

@@ -321,56 +321,65 @@ func (u *AuthUseCase) FinishPasskeyRegistration(
 			WithError(errors.New("passkey registration: user verification missing")).Err()
 	}
 
-	factorsBefore, err := countFactors(ctx, u.factors, userID)
-	if err != nil {
-		return passkeyModel.Passkey{}, nil, err
+	// Recovery codes back up the first factor; without the platform key they cannot be issued, so refuse the first
+	// passkey instead of enrolling it without them. (Checked by the caller's enrolment flow before the ceremony too.)
+	if u.factorCipher == nil {
+		return passkeyModel.Passkey{}, nil, u.requireFactorCipher()
 	}
-	firstFactor := factorsBefore == 0
 
 	transports := make([]string, 0, len(created.Transport))
 	for _, t := range created.Transport {
 		transports = append(transports, string(t))
 	}
-	stored, within, err := u.passkeys.Create(ctx, passkeyModel.Passkey{
-		ID:             tools.NewUUIDv7(),
-		UserID:         userID,
-		CredentialID:   created.ID,
-		PublicKey:      created.PublicKey,
-		SignCount:      created.Authenticator.SignCount,
-		AAGUID:         created.Authenticator.AAGUID,
-		Transports:     transports,
-		UserVerified:   true,
-		BackupEligible: created.Flags.BackupEligible,
-		BackupState:    created.Flags.BackupState,
-		Name:           name,
-		CreatedAt:      time.Now(),
-	}, passkeyModel.MaxPerUser)
-	if err != nil {
-		if pgErr, isPg := errors.AsType[*pgconn.PgError](
-			err,
-		); isPg &&
-			pgErr.Code == pgerrcode.UniqueViolation {
-			return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyRegistrationFailed.
-				WithError(
-					errors.New("passkey registration: credential is already registered"),
-				).Err()
-		}
-		return passkeyModel.Passkey{}, nil, model.ErrPlatform.WithError(err).
-			WithMessage("Failed to store passkey").
-			Err()
-	}
-	if !within {
-		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyLimit.Err()
-	}
-	// A new factor: the step-ups made before it confirm nothing after it.
-	if err = u.factors.ClearStepUps(ctx, userID); err != nil {
-		return passkeyModel.Passkey{}, nil, model.ErrPlatform.WithError(err).WithMessage("Failed to clear the step-ups").Err()
-	}
+	var stored passkeyModel.Passkey
 	var codes []string
-	if firstFactor && stored.UserVerified && u.factorCipher != nil {
-		if codes, err = u.issueRecoveryCodes(ctx, u.factors, userID); err != nil {
-			return passkeyModel.Passkey{}, nil, err
+	// One transaction with the account row locked: "first factor" is decided where the key is inserted, so two
+	// concurrent registrations cannot both think they are first (or both skip the recovery codes).
+	err = u.inFactorChange(ctx, userID, func(ctx context.Context, tx factorTx) error {
+		factorsBefore, cErr := countFactors(ctx, tx.factors, userID)
+		if cErr != nil {
+			return cErr
 		}
+		firstFactor := factorsBefore == 0
+		var within bool
+		var sErr error
+		stored, within, sErr = tx.passkeys.Create(ctx, passkeyModel.Passkey{
+			ID:             tools.NewUUIDv7(),
+			UserID:         userID,
+			CredentialID:   created.ID,
+			PublicKey:      created.PublicKey,
+			SignCount:      created.Authenticator.SignCount,
+			AAGUID:         created.Authenticator.AAGUID,
+			Transports:     transports,
+			UserVerified:   true,
+			BackupEligible: created.Flags.BackupEligible,
+			BackupState:    created.Flags.BackupState,
+			Name:           name,
+			CreatedAt:      time.Now(),
+		}, passkeyModel.MaxPerUser)
+		if sErr != nil {
+			if pgErr, isPg := errors.AsType[*pgconn.PgError](sErr); isPg && pgErr.Code == pgerrcode.UniqueViolation {
+				return passkeyModel.ErrPasskeyRegistrationFailed.
+					WithError(errors.New("passkey registration: credential is already registered")).Err()
+			}
+			return model.ErrPlatform.WithError(sErr).WithMessage("Failed to store passkey").Err()
+		}
+		if !within {
+			return passkeyModel.ErrPasskeyLimit.Err()
+		}
+		// A new factor: the step-ups made before it confirm nothing after it.
+		if sErr = tx.factors.ClearStepUps(ctx, userID); sErr != nil {
+			return model.ErrPlatform.WithError(sErr).WithMessage("Failed to clear the step-ups").Err()
+		}
+		if firstFactor && stored.UserVerified {
+			if codes, sErr = u.issueRecoveryCodes(ctx, tx.factors, userID); sErr != nil {
+				return sErr
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return passkeyModel.Passkey{}, nil, err
 	}
 	u.journal(ctx, secondFactorModel.ActionPasskeyAdded, userID, stored.ID.String())
 	return stored, codes, nil

@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/cybericebox/backend/internal/config"
+	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
+	"github.com/cybericebox/backend/internal/delivery/repository/secondFactorRepo"
 	"github.com/cybericebox/backend/internal/model/rbac"
 	secondFactorModel "github.com/cybericebox/backend/internal/model/secondFactor"
 	"github.com/cybericebox/backend/internal/useCase/auth"
@@ -79,32 +81,81 @@ func TestAPasskeyAsTheFirstFactorIssuesRecoveryCodes(t *testing.T) {
 	require.Equal(t, before, e.count(`SELECT count(*) FROM user_recovery_codes WHERE user_id = $1 AND used_at IS NULL`), "a further factor leaves the codes alone")
 }
 
-// The break-glass command removes every factor and every session of the configured super administrator.
+// breakGlassUC is the use case of the operator command: the real unit of work and the real database journal.
+func (e *factorEnv) breakGlassUC() *auth.AuthUseCase {
+	uc := auth.NewAuthUseCase(auth.Dependencies{
+		Repo:     e.db.Queries,
+		Token:    token.MustNew(token.Config{TokenSignature: "test-signing-key-that-is-long-enough"}),
+		Password: password.New(password.Config{HashCost: 4}),
+		Sessions: testSessions(e.t),
+		Config:   config.AuthConfig{SessionIdleTTL: time.Hour, Hosts: testHosts("example.test"), SuperAdminEmail: e.email},
+	})
+	uc.SetFactorJournal(secondFactorRepo.New(e.db.Queries))
+	uc.SetFactorUnitOfWork(postgres.NewUnitOfWorker[auth.IRepository](postgres.NewUoWFactory(e.db.Pool)))
+	return uc
+}
+
+// The break-glass command removes every factor and every session of the configured super administrator, writes the
+// journal row, and the gate sees the reset on the very next request (no cached "has a factor" answer).
 func TestBreakGlassRemovesTheFactorsAndTheSessionsOfTheSuperAdmin(t *testing.T) {
 	e := newFactorEnv(t, true)
 	e.makeSuperAdmin()
 	e.enrol(e.ctx(), factorPass)
 
-	uc := auth.NewAuthUseCase(auth.Dependencies{
-		Repo:     e.db.Queries,
-		Token:    token.MustNew(token.Config{TokenSignature: "test-signing-key-that-is-long-enough"}),
-		Password: password.New(password.Config{HashCost: 4}),
-		Sessions: testSessions(t),
-		Config:   config.AuthConfig{SessionIdleTTL: time.Hour, Hosts: testHosts("example.test"), SuperAdminEmail: e.email},
-	})
-	uc.SetFactorJournal(e.journal)
-	require.NoError(t, uc.ResetSuperAdminSecondFactor(context.Background()))
+	required, err := e.uc.EnrolmentRequired(context.Background(), e.claims(rbac.RoleSuperAdmin))
+	require.NoError(t, err)
+	require.False(t, required, "enrolled before the reset")
+
+	require.NoError(t, e.breakGlassUC().ResetSuperAdminSecondFactor(context.Background()))
 
 	has, err := e.uc.HasSecondFactor(context.Background(), e.userID)
 	require.NoError(t, err)
 	require.False(t, has)
 	require.Zero(t, e.count(`SELECT count(*) FROM user_recovery_codes WHERE user_id = $1`))
 	require.Zero(t, e.count(`SELECT count(*) FROM sessions WHERE user_id = $1`))
-	require.Contains(t, e.journal.actions(), secondFactorModel.ActionBreakGlassReset)
+	require.Equal(t, 1, e.count(`SELECT count(*) FROM factor_journal WHERE user_id = $1 AND action = 'factor.break-glass-reset'`))
 
-	required, err := e.uc.EnrolmentRequired(context.Background(), e.claims(rbac.RoleSuperAdmin))
+	required, err = e.uc.EnrolmentRequired(context.Background(), e.claims(rbac.RoleSuperAdmin))
 	require.NoError(t, err)
-	require.True(t, required, "the next sign-in must enrol a new factor")
+	require.True(t, required, "the reset holds the very next request, the next sign-in must enrol a new factor")
+}
+
+// A journal row that cannot be written fails the command and leaves everything as it was (one transaction).
+func TestBreakGlassFailsAndChangesNothingWhenTheJournalCannotBeWritten(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	e.enrol(e.ctx(), factorPass)
+	_, err := e.db.Pool.Exec(context.Background(), `ALTER TABLE factor_journal ADD CONSTRAINT factor_journal_closed CHECK (false)`)
+	require.NoError(t, err)
+
+	require.Error(t, e.breakGlassUC().ResetSuperAdminSecondFactor(context.Background()))
+
+	has, err := e.uc.HasSecondFactor(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.True(t, has, "the authenticator is still there")
+	require.Equal(t, 1, e.count(`SELECT count(*) FROM sessions WHERE user_id = $1`), "the session is still there")
+	require.Positive(t, e.count(`SELECT count(*) FROM user_recovery_codes WHERE user_id = $1`))
+}
+
+// The factor events of the use case land in factor_journal.
+func TestFactorEventsAreStoredInTheDatabaseJournal(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.uc.SetFactorJournal(secondFactorRepo.New(e.db.Queries))
+	e.enrol(e.ctx(), factorPass)
+	require.Equal(t, 1, e.count(`SELECT count(*) FROM factor_journal WHERE user_id = $1 AND action = 'factor.totp-enrolled'`))
+}
+
+// Without the platform key the first passkey is refused: it would be issued without recovery codes.
+func TestFirstPasskeyIsRefusedWithoutThePlatformKey(t *testing.T) {
+	e := newFactorEnv(t, true)
+	a := newSoftAuthenticator(t, passkeyOrigin, passkeyRPID)
+	a.userHandle = e.userID.Bytes()
+	reg, err := e.uc.BeginPasskeyRegistration(e.ctx(), e.userID, factorPass)
+	require.NoError(t, err)
+	e.uc.SetSecondFactorCipher(nil)
+	_, _, err = e.uc.FinishPasskeyRegistration(e.ctx(), e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
+	require.Error(t, err)
+	require.Zero(t, e.count(`SELECT count(*) FROM user_passkeys WHERE user_id = $1`))
 }
 
 // Only the super administrator of SUPER_ADMIN_EMAIL, and only one with a password.

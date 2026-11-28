@@ -167,6 +167,28 @@ func (q *Queries) GetUserTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, 
 	return i, err
 }
 
+const insertFactorJournal = `-- name: InsertFactorJournal :exec
+INSERT INTO factor_journal (user_id, action, at, reason)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertFactorJournalParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Action string    `json:"action"`
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+func (q *Queries) InsertFactorJournal(ctx context.Context, arg InsertFactorJournalParams) error {
+	_, err := q.db.Exec(ctx, insertFactorJournal,
+		arg.UserID,
+		arg.Action,
+		arg.At,
+		arg.Reason,
+	)
+	return err
+}
+
 const lockUserForFactorChange = `-- name: LockUserForFactorChange :one
 SELECT id
 FROM users

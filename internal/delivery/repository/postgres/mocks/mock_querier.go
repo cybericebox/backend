@@ -7602,6 +7602,20 @@ func (mr *MockQuerierMockRecorder) InsertExerciseEventAccess(ctx, arg any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertExerciseEventAccess", reflect.TypeOf((*MockQuerier)(nil).InsertExerciseEventAccess), ctx, arg)
 }
 
+// InsertFactorJournal mocks base method.
+func (m *MockQuerier) InsertFactorJournal(ctx context.Context, arg postgres.InsertFactorJournalParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertFactorJournal", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertFactorJournal indicates an expected call of InsertFactorJournal.
+func (mr *MockQuerierMockRecorder) InsertFactorJournal(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertFactorJournal", reflect.TypeOf((*MockQuerier)(nil).InsertFactorJournal), ctx, arg)
+}
+
 // InsertImportedExerciseVersion mocks base method.
 func (m *MockQuerier) InsertImportedExerciseVersion(ctx context.Context, arg postgres.InsertImportedExerciseVersionParams) (postgres.ExerciseVersion, error) {
 	m.ctrl.T.Helper()
