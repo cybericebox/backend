@@ -360,7 +360,7 @@ func legacyMismatch(s routeSummary, pin []string) (problem string, used bool) {
 
 // pinRelations are the relation names a pin may give (the use case's participation or authorship check).
 var pinRelations = []string{
-	string(authz.RelParticipant), string(authz.RelTeamMember), string(authz.RelCaptain), string(authz.RelAuthor),
+	string(authz.RelParticipant), string(authz.RelTeamMember), string(authz.RelCaptain), string(authz.RelAuthor), string(authz.RelOwner),
 }
 
 func mapsToGate(k authz.Key, gates []rbac.Permission, layers []string) bool {

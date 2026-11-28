@@ -96,10 +96,10 @@ func (h *Handler) Init(router *gin.RouterGroup) {
 
 	labs := router.Group("exercises/test-labs", self, h.requireTestLabAuthor)
 	{
-		labs.GET("room", h.testLabRoom)
-		labs.GET("bookings", h.listBookings)
-		labs.POST("bookings", h.book)
-		labs.DELETE("bookings/:bookingID", h.cancelBooking)
+		labs.GET("room", h.prot.Route(authz.AnyOf(authz.SourceCatalog, authz.ExercisesCreate, authz.ExercisesUpdate, authz.EventExercisesCreate, authz.EventExercisesUpdate).And(authz.ExercisesTestlabStart), nil), h.testLabRoom)
+		labs.GET("bookings", h.prot.Route(authz.AnyOf(authz.SourceCatalog, authz.ExercisesCreate, authz.ExercisesUpdate, authz.EventExercisesCreate, authz.EventExercisesUpdate), nil), h.listBookings)
+		labs.POST("bookings", h.prot.Route(authz.AnyOf(authz.SourceCatalog, authz.ExercisesCreate, authz.ExercisesUpdate, authz.EventExercisesCreate, authz.EventExercisesUpdate).And(authz.ExercisesTestlabStart), nil), h.book)
+		labs.DELETE("bookings/:bookingID", h.prot.Route(authz.AnyOf(authz.SourceCatalog, authz.ExercisesCreate, authz.ExercisesUpdate, authz.EventExercisesCreate, authz.EventExercisesUpdate), nil), h.cancelBooking)
 	}
 }
 

@@ -14,9 +14,9 @@ GET    /api/admin/assistant/statistics | keys: cyberbrain.stats.read @ platform 
 PUT    /api/admin/assistant/statistics/defaults/:source | keys: cyberbrain.stats.update @ platform | data: - | A.3 #49
 GET    /api/admin/assistant/statistics/events/:eventID | keys: anyOf(cyberbrain.stats.read,events.read) @ platform | data: - | A.3 #50
 PUT    /api/admin/assistant/statistics/events/:eventID | keys: anyOf(cyberbrain.stats.update,events.stats_source.update) @ platform | data: - | A.3 #51
-GET    /api/admin/audit-log | keys: platform.audit.read @ platform | data: - | A.3 #52
-GET    /api/admin/audit-log/export | keys: platform.audit.read @ platform | data: - | A.3 #53
-GET    /api/admin/client-addresses | keys: platform.audit.read @ platform | data: - | not in A.3; admin API for the stored client addresses (no UI yet); TODO platform.addresses.read when it is declared
+GET    /api/admin/audit-log | keys: platform.audit.read @ platform | data: platform.addresses.read | A.3 #52; override: owner decision 2026-11-28 Q7: the recorded client address is a platform.addresses.read answer field, masked without the key
+GET    /api/admin/audit-log/export | keys: platform.audit.read @ platform | data: platform.addresses.read | A.3 #53; override: owner decision 2026-11-28 Q7: the recorded client address is a platform.addresses.read answer field, masked without the key
+GET    /api/admin/client-addresses | keys: platform.addresses.read @ platform | data: - | not in A.3; override: admin API for the stored client addresses (no UI yet); owner decision 2026-11-28 Q7: platform.addresses.read
 GET    /api/admin/dashboard | keys: anyOf(events.list,infrastructure.read,exercises.elevations.read,platform.errors.read,analytics.read,users.list) @ platform | data: events.list,infrastructure.read,exercises.elevations.read,platform.errors.read,analytics.read,users.list | A.3 #54
 GET    /api/admin/errors | keys: platform.errors.read @ platform | data: - | A.3 #55
 GET    /api/admin/errors/:groupID | keys: platform.errors.read @ platform | data: - | A.3 #56
@@ -467,8 +467,8 @@ PUT    /api/events/self/pseudonym | keys: self @ tenant | data: - | A.3 #444
 GET    /api/events/self/public-info | keys: - @ public(pages) | data: - | A.3 #445
 POST   /api/events/self/render-grant | keys: event.read @ tenant | data: - | A.3 #446
 GET    /api/events/self/team-fields | keys: self @ tenant | data: - | A.3 #447
-GET    /api/exercises | keys: ? | data: - | A.3 #448; the row breaks the catalogue rules: relation "author" needs an object or an event, not platform
-POST   /api/exercises | keys: ? | data: - | A.3 #449; scope "body OwnerEventID → event (none: catalog)" is not a scope source of the plan
+GET    /api/exercises | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog | data: - | A.3 #448; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises | keys: anyOf(exercises.create,event.exercises.create) @ catalog | data: - | A.3 #449; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 DELETE /api/exercises/:id | keys: anyOf(exercises.delete,event.exercises.delete,(author)) @ object(exercise) | data: - | A.3 #450
 GET    /api/exercises/:id | keys: anyOf(exercises.read,event.exercises.read,event.tasks.read,(author)) @ object(exercise) | data: exercises.flags.read,event.flags.read | A.3 #451
 PATCH  /api/exercises/:id | keys: anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise) | data: - | A.3 #452
@@ -510,63 +510,63 @@ GET    /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/:ind
 GET    /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/:index/try/:runID/events | keys: allOf(cyberbrain.runs.read) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise) | data: - | A.3 #487
 POST   /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/:index/try/:runID/stop | keys: allOf(cyberbrain.runs.start) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise) | data: - | A.3 #488
 POST   /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/try | keys: allOf(cyberbrain.runs.start) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise) | data: - | A.3 #489
-GET    /api/exercises/access | keys: ? | data: - | A.3 #490; the row breaks the catalogue rules: key self (scopes [implicit]) cannot be checked at platform
+GET    /api/exercises/access | keys: (owner) @ object(rights) | data: - | A.3 #490; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET    /api/exercises/access-requests | keys: ? | data: - | A.3 #N21; scope "—" with keys that are not implicit
 POST   /api/exercises/access-requests/:id/approve | keys: ? | data: - | A.3 #N22; scope "request → exercise" is not a scope source of the plan
 POST   /api/exercises/access-requests/:id/deny | keys: ? | data: - | A.3 #N23; scope "request → exercise" is not a scope source of the plan
-GET    /api/exercises/authors | keys: ? | data: - | A.3 #491; the row breaks the catalogue rules: relation "author" needs an object or an event, not platform
+GET    /api/exercises/authors | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog | data: - | A.3 #491; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 PUT    /api/exercises/bulk/access | keys: exercises.audiences.update @ object(exercise) | data: - | A.3 #492
 POST   /api/exercises/bulk/archive | keys: anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise) | data: - | A.3 #493
 POST   /api/exercises/bulk/unarchive | keys: anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise) | data: - | A.3 #494
-GET    /api/exercises/capabilities | keys: ? | data: - | A.3 #495; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-GET    /api/exercises/deploys | keys: ? | data: - | A.3 #496; scope "own deploy (owner = caller)" is not a scope source of the plan
-DELETE /api/exercises/deploys/:deployID | keys: ? | data: - | A.3 #497; scope "own deploy (owner = caller)" is not a scope source of the plan
-GET    /api/exercises/deploys/:deployID | keys: ? | data: - | A.3 #498; scope "own deploy (owner = caller)" is not a scope source of the plan
-POST   /api/exercises/deploys/:deployID/check | keys: ? | data: - | A.3 #499; scope "own deploy (owner = caller)" is not a scope source of the plan
-POST   /api/exercises/deploys/:deployID/devices/:device/rescue | keys: ? | data: - | A.3 #500; scope "own deploy (owner = caller)" is not a scope source of the plan
-POST   /api/exercises/deploys/:deployID/devices/:device/reset | keys: ? | data: - | A.3 #501; scope "own deploy (owner = caller)" is not a scope source of the plan
-GET    /api/exercises/deploys/:deployID/dossier | keys: ? | data: - | A.3 #502; scope "own deploy (owner = caller)" is not a scope source of the plan
-POST   /api/exercises/deploys/:deployID/extend | keys: ? | data: - | A.3 #503; scope "own deploy (owner = caller)" is not a scope source of the plan
-POST   /api/exercises/deploys/:deployID/link | keys: ? | data: - | A.3 #504; scope "own deploy (owner = caller)" is not a scope source of the plan
-POST   /api/exercises/deploys/:deployID/tasks/:taskID/run-checks | keys: ? | data: - | A.3 #505; scope "own deploy (owner = caller)" is not a scope source of the plan
+GET    /api/exercises/capabilities | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #495; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/deploys | keys: (owner) @ object(deploy) | data: - | A.3 #496; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+DELETE /api/exercises/deploys/:deployID | keys: (owner) @ object(deploy) | data: - | A.3 #497; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/deploys/:deployID | keys: (owner) @ object(deploy) | data: - | A.3 #498; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/deploys/:deployID/check | keys: (owner) @ object(deploy) | data: - | A.3 #499; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/deploys/:deployID/devices/:device/rescue | keys: (owner) @ object(deploy) | data: - | A.3 #500; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/deploys/:deployID/devices/:device/reset | keys: (owner) @ object(deploy) | data: - | A.3 #501; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/deploys/:deployID/dossier | keys: (owner) @ object(deploy) | data: exercises.read,event.exercises.read | A.3 #502; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/deploys/:deployID/extend | keys: (owner) @ object(deploy) | data: - | A.3 #503; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/deploys/:deployID/link | keys: (owner) @ object(deploy) | data: - | A.3 #504; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/deploys/:deployID/tasks/:taskID/run-checks | keys: (owner) @ object(deploy) | data: - | A.3 #505; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET    /api/exercises/elevations | keys: exercises.elevations.read @ platform | data: - | A.3 #506
 GET    /api/exercises/elevations/:elevationID | keys: exercises.elevations.read @ platform | data: - | A.3 #507
 POST   /api/exercises/elevations/:elevationID/approve | keys: exercises.elevations.update @ platform | data: - | A.3 #508
 POST   /api/exercises/elevations/:elevationID/reject | keys: exercises.elevations.update @ platform | data: - | A.3 #509
 GET    /api/exercises/elevations/pending-count | keys: exercises.elevations.read @ platform | data: - | A.3 #510
 POST   /api/exercises/export | keys: anyOf(exercises.export,event.tasks.export) @ object(exercise) | data: exercises.secrets.read,exercises.flags.read,event.flags.read | A.3 #511
-GET    /api/exercises/export/jobs/:jobID | keys: ? | data: - | A.3 #512; scope "own job" is not a scope source of the plan
-POST   /api/exercises/files | keys: ? | data: - | A.3 #513; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-GET    /api/exercises/files/:fileID | keys: ? | data: - | A.3 #514; scope "file → its exercises" is not a scope source of the plan
-GET    /api/exercises/files/:fileID/chunks/:index | keys: ? | data: - | A.3 #515; scope "file → its exercises" is not a scope source of the plan
-GET    /api/exercises/files/:fileID/meta | keys: ? | data: - | A.3 #516; scope "file → its exercises" is not a scope source of the plan
-GET    /api/exercises/flag-policy | keys: ? | data: - | A.3 #517; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-POST   /api/exercises/import | keys: ? | data: - | A.3 #518; scope "body OwnerEventID / target exercise" is not a scope source of the plan
-GET    /api/exercises/import/example | keys: ? | data: - | A.3 #519; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform
-GET    /api/exercises/import/example/document | keys: ? | data: - | A.3 #520; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform
-GET    /api/exercises/import/jobs | keys: ? | data: - | A.3 #521; scope "own job" is not a scope source of the plan
-DELETE /api/exercises/import/jobs/:jobID | keys: ? | data: - | A.3 #522; scope "own job" is not a scope source of the plan
-GET    /api/exercises/import/jobs/:jobID | keys: ? | data: - | A.3 #523; scope "own job" is not a scope source of the plan
-POST   /api/exercises/import/preview | keys: ? | data: - | A.3 #524; scope "body OwnerEventID / target exercise" is not a scope source of the plan
-GET    /api/exercises/import/targets | keys: ? | data: - | A.3 #525; scope "body OwnerEventID / target exercise" is not a scope source of the plan
-POST   /api/exercises/import/upload | keys: ? | data: - | A.3 #526; scope "body OwnerEventID / target exercise" is not a scope source of the plan
-POST   /api/exercises/import/uploaded | keys: ? | data: - | A.3 #527; scope "body OwnerEventID / target exercise" is not a scope source of the plan
-GET    /api/exercises/preferences/catalog-columns | keys: self @ self | data: - | A.3 #528
-PUT    /api/exercises/preferences/catalog-columns | keys: self @ self | data: - | A.3 #529
+GET    /api/exercises/export/jobs/:jobID | keys: (owner) @ object(job) | data: - | A.3 #512; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/files | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #513; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/files/:fileID | keys: anyOf(exercises.read,event.exercises.read,(owner)) @ object(file) | data: - | A.3 #514; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/files/:fileID/chunks/:index | keys: anyOf(exercises.read,event.exercises.read,(owner)) @ object(file) | data: - | A.3 #515; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/files/:fileID/meta | keys: anyOf(exercises.read,event.exercises.read,(owner)) @ object(file) | data: - | A.3 #516; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/flag-policy | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #517; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/import | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog | data: - | A.3 #518; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/import/example | keys: anyOf(exercises.create,event.exercises.create) @ catalog | data: - | A.3 #519; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/import/example/document | keys: anyOf(exercises.create,event.exercises.create) @ catalog | data: - | A.3 #520; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/import/jobs | keys: (owner) @ object(job) | data: - | A.3 #521; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+DELETE /api/exercises/import/jobs/:jobID | keys: (owner) @ object(job) | data: - | A.3 #522; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/import/jobs/:jobID | keys: (owner) @ object(job) | data: - | A.3 #523; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/import/preview | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog | data: - | A.3 #524; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/import/targets | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog | data: - | A.3 #525; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/import/upload | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog | data: - | A.3 #526; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/import/uploaded | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog | data: - | A.3 #527; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/preferences/catalog-columns | keys: (owner) @ object(preferences) | data: - | A.3 #528; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+PUT    /api/exercises/preferences/catalog-columns | keys: (owner) @ object(preferences) | data: - | A.3 #529; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET    /api/exercises/proposals | keys: exercises.publish @ platform | data: - | A.3 #530
 POST   /api/exercises/proposals/:proposalID/approve | keys: exercises.publish @ platform | data: - | A.3 #531
 POST   /api/exercises/proposals/:proposalID/reject | keys: exercises.publish @ platform | data: - | A.3 #532
-GET    /api/exercises/tags | keys: ? | data: - | A.3 #533; the row breaks the catalogue rules: relation "author" needs an object or an event, not platform
-GET    /api/exercises/test-labs/bookings | keys: ? | data: - | A.3 #534; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-POST   /api/exercises/test-labs/bookings | keys: ? | data: - | A.3 #535; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-DELETE /api/exercises/test-labs/bookings/:bookingID | keys: ? | data: - | A.3 #536; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-GET    /api/exercises/test-labs/room | keys: ? | data: - | A.3 #537; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-GET    /api/exercises/test-runs/lengths | keys: ? | data: - | A.3 #538; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-POST   /api/exercises/uploads | keys: ? | data: - | A.3 #539; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-DELETE /api/exercises/uploads/:uploadID | keys: ? | data: - | A.3 #540; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-GET    /api/exercises/uploads/:uploadID | keys: ? | data: - | A.3 #541; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-PUT    /api/exercises/uploads/:uploadID/chunks/:index | keys: ? | data: - | A.3 #542; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
-POST   /api/exercises/uploads/:uploadID/complete | keys: ? | data: - | A.3 #543; the row breaks the catalogue rules: key event.exercises.create (scopes [event]) cannot be checked at platform; key event.exercises.update (scopes [event]) cannot be checked at platform
+GET    /api/exercises/tags | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog | data: - | A.3 #533; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/test-labs/bookings | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #534; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/test-labs/bookings | keys: allOf(exercises.testlab.start) + anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #535; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+DELETE /api/exercises/test-labs/bookings/:bookingID | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #536; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/test-labs/room | keys: allOf(exercises.testlab.start) + anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #537; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/test-runs/lengths | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #538; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/uploads | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #539; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+DELETE /api/exercises/uploads/:uploadID | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #540; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+GET    /api/exercises/uploads/:uploadID | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #541; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+PUT    /api/exercises/uploads/:uploadID/chunks/:index | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #542; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
+POST   /api/exercises/uploads/:uploadID/complete | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog | data: - | A.3 #543; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET    /api/infrastructure/agents | keys: infrastructure.read @ platform | data: - | A.3 #544
 POST   /api/infrastructure/agents | keys: infrastructure.update @ platform | data: - | A.3 #545
 DELETE /api/infrastructure/agents/:agentID | keys: infrastructure.delete @ platform | data: - | A.3 #546
@@ -623,7 +623,7 @@ POST   /api/mail/settings/providers/:providerId/test | keys: platform.settings.u
 PUT    /api/mail/settings/providers/order | keys: platform.settings.update @ platform | data: - | A.3 #597
 POST   /api/mail/settings/providers/test | keys: platform.settings.update @ platform | data: - | A.3 #598
 POST   /api/me/draft-key | keys: self @ self | data: - | A.3 #47
-GET    /api/notifications/banners | keys: ? | data: - | A.3 #623; keys cell not in a declarable form
+GET    /api/notifications/banners | keys: banners.view @ public | data: - | A.3 #623; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 PATCH  /api/notifications/banners/:id/dismiss | keys: notifications.self @ self | data: - | A.3 #624
 GET    /api/notifications/broadcasts | keys: notifications.broadcast @ platform | data: - | A.3 #625
 POST   /api/notifications/broadcasts | keys: notifications.broadcast @ platform | data: - | A.3 #626
@@ -640,7 +640,7 @@ GET    /api/notifications/inbox | keys: notifications.self @ self | data: - | A.
 PATCH  /api/notifications/inbox/:id/read | keys: notifications.self @ self | data: - | A.3 #637
 POST   /api/notifications/inbox/:id/resolve | keys: notifications.self @ self | data: - | A.3 #638
 PATCH  /api/notifications/inbox/read-all | keys: notifications.self @ self | data: - | A.3 #639
-GET    /api/notifications/pulse | keys: ? | data: - | A.3 #640; keys cell not in a declarable form
+GET    /api/notifications/pulse | keys: banners.view @ public | data: - | A.3 #640; override: owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
 GET    /api/notifications/settings/global | keys: notifications.settings.read @ platform | data: - | A.3 #641
 PUT    /api/notifications/settings/global | keys: notifications.settings.update @ platform | data: - | A.3 #642
 GET    /api/notifications/settings/user | keys: notifications.self @ self | data: - | A.3 #643

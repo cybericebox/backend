@@ -189,7 +189,7 @@ var builtinRoleDefs = []roleDef{
 	{Admin, "Today's admin: users, grants, every event from the platform side, the whole catalog, the audit log, and the platform-grantable event keys in every event", ScopePlatform, concat(
 		[]Key{"users.*", "access.grants.*", AccessAuditRead, "events.*"},
 		catalogKeys,
-		[]Key{PlatformAuditRead},
+		[]Key{PlatformAuditRead, PlatformAddressesRead},
 		adminEventKeys,
 	)},
 	{AdminViewer, "Today's admin viewer: reads users, every event and every task", ScopePlatform, concat(

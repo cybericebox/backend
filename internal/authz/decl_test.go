@@ -23,6 +23,8 @@ func TestDeclStringRoundTrip(t *testing.T) {
 		{AnyOf(SourceEventParam("id"), EventParticipantsList).WithData(EventPersonalDataRead), "event.participants.list @ event(:id) data(event.personal-data.read)"},
 		{PublicRoute(PublicScoreboard, PublicResults).WithData(EventScoreboardRead), "- @ public(scoreboard,results) data(event.scoreboard.read)"},
 		{Related(SourceTenant, RelParticipant), "(participant) @ tenant"},
+		{AnyOf(SourceCatalog, ExercisesList, EventExercisesList).Or(RelAuthor), "anyOf(exercises.list,event.exercises.list,(author)) @ catalog"},
+		{Related(SourceObject("deploy"), RelOwner), "(owner) @ object(deploy)"},
 		{AnyOf(SourceEventParam("id"), EventLabsModeratorTeamUse).Or(RelParticipant), "anyOf(event.labs.moderator-team.use,(participant)) @ event(:id)"},
 		{AnyOf(SourceObject("exercise"), ExercisesUpdate, EventExercisesUpdate).Or(RelAuthor).And(ExercisesTestlabStart),
 			"allOf(exercises.testlab.start) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)"},
@@ -69,6 +71,10 @@ func TestDeclProblems(t *testing.T) {
 		Related(SourceOwnTeam("id"), RelCaptain),
 		AnyOf(SourceOwnTeam("id"), Self),
 		AnyOf(SourcePlatform, EventsList).WithData(EventsRead, EventsArchivedRead),
+		AnyOf(SourceCatalog, ExercisesCreate, EventExercisesCreate),
+		AnyOf(SourceCatalog, ExercisesList, EventExercisesList).Or(RelAuthor),
+		Related(SourceObject("deploy"), RelOwner),
+		AnyOf(SourcePlatform, PlatformAuditRead).WithData(PlatformAddressesRead),
 	}
 	for _, d := range ok {
 		if p := d.Problems(); len(p) != 0 {
@@ -93,6 +99,8 @@ func TestDeclProblems(t *testing.T) {
 		"data key named twice":              AnyOf(SourcePlatform, UsersList).WithData(UsersRead, UsersRead),
 		"wildcard data key":                 AnyOf(SourcePlatform, UsersList).WithData(All),
 		"duplicate key":                     AnyOf(SourcePlatform, UsersList, UsersList),
+		"owner relation off an object":      Related(SourceCatalog, RelOwner),
+		"implicit key at the catalog":       AnyOf(SourceCatalog, Self),
 	}
 	for name, d := range bad {
 		if p := d.Problems(); len(p) == 0 {

@@ -116,8 +116,10 @@ var legacy = map[Key]Legacy{
 	PlatformSettingsUpdate: perm("", rbac.PermPlatformSettingsWrite),
 	PlatformSettingsDelete: perm("", rbac.PermPlatformSettingsWrite),
 	PlatformAuditRead:      perm("", rbac.PermPlatformAuditRead),
-	PlatformErrorsRead:     perm("", rbac.PermPlatformErrorsRead),
-	PlatformErrorsUpdate:   perm("", rbac.PermPlatformErrorsWrite),
+	// Today the audit gate decides who sees the recorded address; the key narrows it to admin and super_admin.
+	PlatformAddressesRead: perm("", rbac.PermPlatformAuditRead),
+	PlatformErrorsRead:    perm("", rbac.PermPlatformErrorsRead),
+	PlatformErrorsUpdate:  perm("", rbac.PermPlatformErrorsWrite),
 
 	NotificationsTemplatesRead:   perm("", rbac.PermNotificationsTemplatesRead),
 	NotificationsTemplatesUpdate: perm("", rbac.PermNotificationsTemplatesWrite),

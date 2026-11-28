@@ -36,3 +36,7 @@ DELETE /api/settings/image-registry | A.3 #606: clears the image registry settin
 DELETE /api/settings/node-profiles | A.3 #611: reset to the default, platform.settings.update
 DELETE /api/settings/retention | A.3 #617: reset to the default, platform.settings.update
 DELETE /api/settings/test-runs | A.3 #620: reset to the default, platform.settings.update
+DELETE /api/exercises/deploys/:deployID | Q3 2026-11-28: ends the caller's own test deploy, the owner relation
+DELETE /api/exercises/import/jobs/:jobID | Q3 2026-11-28: dismisses the caller's own import job, the owner relation
+DELETE /api/exercises/test-labs/bookings/:bookingID | Q3 2026-11-28: cancels the caller's own booking, the author-level keys
+DELETE /api/exercises/uploads/:uploadID | Q3 2026-11-28: aborts the caller's own upload, the author-level keys
