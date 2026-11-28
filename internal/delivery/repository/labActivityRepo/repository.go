@@ -23,6 +23,10 @@ type Queries interface {
 	GetLabActivityOfClient(context.Context, postgres.GetLabActivityOfClientParams) (postgres.GetLabActivityOfClientRow, error)
 	PurgeLabActivity(context.Context, time.Time) error
 	UpsertLabClientAddresses(context.Context, postgres.UpsertLabClientAddressesParams) error
+	ListLabAddressGroups(context.Context, time.Time) ([]string, error)
+	GetLabAddressCursor(context.Context, string) (string, error)
+	SetLabAddressCursor(context.Context, postgres.SetLabAddressCursorParams) error
+	PurgeLabAddressCursors(context.Context, time.Time) error
 }
 
 type Repository struct{ q Queries }
@@ -219,9 +223,35 @@ func (r *Repository) RecordAddresses(ctx context.Context, group string, sighting
 	return r.q.UpsertLabClientAddresses(ctx, arg)
 }
 
-// Purge drops the figures nothing needs any more (see PurgeLabActivity).
+// AddressGroups are the lab groups whose client address facts are pulled: those of the events that run (or ended within the hour),
+// whatever their statistics mode.
+func (r *Repository) AddressGroups(ctx context.Context, now time.Time) ([]string, error) {
+	return r.q.ListLabAddressGroups(ctx, now)
+}
+
+// AddressCursor is where the next address pull of a group starts; found is false for a group never pulled.
+func (r *Repository) AddressCursor(ctx context.Context, group string) (string, bool, error) {
+	cursor, err := r.q.GetLabAddressCursor(ctx, group)
+	if err != nil {
+		if repositoryTools.IsObjectNotFoundError(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return cursor, true, nil
+}
+
+// SaveAddressCursor moves the address cursor of a group.
+func (r *Repository) SaveAddressCursor(ctx context.Context, group, cursor string, now time.Time) error {
+	return r.q.SetLabAddressCursor(ctx, postgres.SetLabAddressCursorParams{LabGroupName: group, Cursor: cursor, Now: now})
+}
+
+// Purge drops the figures nothing needs any more (see PurgeLabActivity) and the address cursors of groups no lab names.
 func (r *Repository) Purge(ctx context.Context, before time.Time) error {
-	return r.q.PurgeLabActivity(ctx, before)
+	if err := r.q.PurgeLabActivity(ctx, before); err != nil {
+		return err
+	}
+	return r.q.PurgeLabAddressCursors(ctx, before)
 }
 
 func nonNil(ids []uuid.UUID) []uuid.UUID {

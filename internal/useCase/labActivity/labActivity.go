@@ -50,6 +50,8 @@ type Agent interface {
 	// ActivityFeature is what the agent that holds the group says of its activity reports (Enabled false: none are kept).
 	ActivityFeature(ctx context.Context, group string) (infraModel.ActivityFeature, error)
 	GroupActivity(ctx context.Context, group, cursor string, limit int32) (infraModel.ActivityPage, error)
+	// GroupClientAddresses is the page of the client address facts only (contract 3.3), read with a cursor of their own.
+	GroupClientAddresses(ctx context.Context, group, cursor string, limit int32) (infraModel.ActivityPage, error)
 }
 
 // Store keeps the figures and the cursors (labActivityRepo.Repository).
@@ -62,6 +64,10 @@ type Store interface {
 	Purge(ctx context.Context, before time.Time) error
 	// RecordAddresses keeps the public addresses participants were seen from (personal data; never part of the figures).
 	RecordAddresses(ctx context.Context, group string, sightings []labActivityRepo.Sighting) error
+	// AddressGroups are the groups of the events that run, whatever their statistics mode.
+	AddressGroups(ctx context.Context, now time.Time) ([]string, error)
+	AddressCursor(ctx context.Context, group string) (string, bool, error)
+	SaveAddressCursor(ctx context.Context, group, cursor string, now time.Time) error
 }
 
 // Modes gives the platform default statistics mode of the events source (assistantStatsRepo.Repository).
@@ -105,6 +111,7 @@ func (u *UseCase) Run(ctx context.Context) {
 		return
 	}
 	u.PullAll(ctx)
+	u.PullAddresses(ctx)
 	pull, purge := time.NewTicker(PullInterval), time.NewTicker(PurgeInterval)
 	defer pull.Stop()
 	defer purge.Stop()
@@ -114,6 +121,7 @@ func (u *UseCase) Run(ctx context.Context) {
 			return
 		case <-pull.C:
 			u.PullAll(ctx)
+			u.PullAddresses(ctx)
 		case <-purge.C:
 			if err := u.store.Purge(ctx, u.now().Add(-Retention).UTC()); err != nil {
 				log.Warn().Err(err).Msg("Dropping the old lab activity failed")
@@ -203,14 +211,87 @@ func (u *UseCase) PullGroup(ctx context.Context, group string) error {
 		if page.Gap {
 			log.Warn().Str("group", group).Msg("The laboratory dropped activity events before they were read; the figures are a lower bound")
 		}
-		// Before the cursor moves: a failure is read again, and a sighting read twice only widens its interval.
+		cur.Cursor = page.NextCursor
+		if err = u.store.Apply(ctx, group, cur, page.Gap, Fold(page.Events), u.now().UTC()); err != nil {
+			return err
+		}
+		if !page.HasMore {
+			return nil
+		}
+	}
+	return nil
+}
+
+// PullAddresses pulls the client address facts of every lab group of a running event, whatever the statistics mode, and keeps
+// them for the person and the platform admin (never in the statistics figures). Each group has an address cursor of its own.
+func (u *UseCase) PullAddresses(ctx context.Context) {
+	groups, err := u.store.AddressGroups(ctx, u.now().UTC())
+	if err != nil {
+		log.Warn().Err(err).Msg("Listing the lab groups to pull the client addresses of failed")
+		return
+	}
+	jobs := make(chan string)
+	var wg sync.WaitGroup
+	for range min(workers, len(groups)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for group := range jobs {
+				if pullErr := u.PullGroupAddresses(ctx, group); pullErr != nil && ctx.Err() == nil {
+					log.Warn().Err(pullErr).Str("group", group).Msg("Pulling the client addresses of a group failed")
+				}
+			}
+		}()
+	}
+	for _, g := range groups {
+		select {
+		case jobs <- g:
+		case <-ctx.Done():
+		}
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+// PullGroupAddresses reads the client address facts of one group from its address cursor on. The sightings are kept before the
+// cursor moves, so a failed save is read again (a sighting read twice only widens its interval). A cluster without activity
+// reports, an older agent or a group the laboratory does not know is not an error.
+func (u *UseCase) PullGroupAddresses(ctx context.Context, group string) error {
+	if u.agent == nil {
+		return nil
+	}
+	feature, err := u.agent.ActivityFeature(ctx, group)
+	if err != nil {
+		return err
+	}
+	if !feature.Enabled {
+		return nil
+	}
+	cursor, _, err := u.store.AddressCursor(ctx, group)
+	if err != nil {
+		return err
+	}
+	for range maxPages {
+		page, pageErr := u.agent.GroupClientAddresses(ctx, group, cursor, pageLimit)
+		switch {
+		case errors.Is(pageErr, infraModel.ErrActivityDisabled), errors.Is(pageErr, infraModel.ErrActivityGroupGone):
+			return nil
+		case errors.Is(pageErr, infraModel.ErrActivityCursor):
+			if cursor == "" {
+				return nil // the laboratory refuses even the first read (an agent older than contract 3.3): nothing to pull
+			}
+			cursor = ""
+			continue
+		case pageErr != nil:
+			return pageErr
+		}
 		if sightings := Sightings(page.Events); len(sightings) > 0 {
 			if err = u.store.RecordAddresses(ctx, group, sightings); err != nil {
 				return err
 			}
 		}
-		cur.Cursor = page.NextCursor
-		if err = u.store.Apply(ctx, group, cur, page.Gap, Fold(page.Events), u.now().UTC()); err != nil {
+		cursor = page.NextCursor
+		if err = u.store.SaveAddressCursor(ctx, group, cursor, u.now().UTC()); err != nil {
 			return err
 		}
 		if !page.HasMore {

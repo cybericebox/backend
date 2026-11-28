@@ -181,6 +181,132 @@ func (q *Queries) ExportUserLabClientAddresses(ctx context.Context, userID uuid.
 	return items, nil
 }
 
+const listLabClientAddressesForAdmin = `-- name: ListLabClientAddressesForAdmin :many
+SELECT a.surface,
+       a.address,
+       a.event_id,
+       COALESCE(e.name, '')::text AS event_name,
+       COALESCE(t.name, '')::text AS team_name,
+       a.first_seen_at,
+       a.last_seen_at
+FROM lab_client_addresses a
+         LEFT JOIN events e ON e.id = a.event_id
+         LEFT JOIN event_teams t ON t.id = a.event_team_id
+WHERE a.user_id = $1::uuid
+  AND ($2::text IS NULL OR a.surface = $2::text)
+  AND ($3::timestamptz IS NULL OR a.last_seen_at >= $3::timestamptz)
+  AND ($4::timestamptz IS NULL OR a.first_seen_at <= $4::timestamptz)
+ORDER BY a.last_seen_at DESC, a.surface, a.address
+LIMIT $5
+`
+
+type ListLabClientAddressesForAdminParams struct {
+	UserID   uuid.UUID          `json:"user_id"`
+	Surface  pgtype.Text        `json:"surface"`
+	FromAt   pgtype.Timestamptz `json:"from_at"`
+	ToAt     pgtype.Timestamptz `json:"to_at"`
+	RowLimit int32              `json:"row_limit"`
+}
+
+type ListLabClientAddressesForAdminRow struct {
+	Surface     string        `json:"surface"`
+	Address     string        `json:"address"`
+	EventID     uuid.NullUUID `json:"event_id"`
+	EventName   string        `json:"event_name"`
+	TeamName    string        `json:"team_name"`
+	FirstSeenAt time.Time     `json:"first_seen_at"`
+	LastSeenAt  time.Time     `json:"last_seen_at"`
+}
+
+// The platform admin's view of one person's lab client addresses (the same table as the person's export).
+func (q *Queries) ListLabClientAddressesForAdmin(ctx context.Context, arg ListLabClientAddressesForAdminParams) ([]ListLabClientAddressesForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listLabClientAddressesForAdmin,
+		arg.UserID,
+		arg.Surface,
+		arg.FromAt,
+		arg.ToAt,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLabClientAddressesForAdminRow{}
+	for rows.Next() {
+		var i ListLabClientAddressesForAdminRow
+		if err := rows.Scan(
+			&i.Surface,
+			&i.Address,
+			&i.EventID,
+			&i.EventName,
+			&i.TeamName,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSignInAttemptsForAdmin = `-- name: ListSignInAttemptsForAdmin :many
+SELECT a.method, a.outcome, a.ip, a.created_at
+FROM sign_in_attempts a
+WHERE a.user_id = $1::uuid
+  AND ($2::timestamptz IS NULL OR a.created_at >= $2::timestamptz)
+  AND ($3::timestamptz IS NULL OR a.created_at <= $3::timestamptz)
+ORDER BY a.created_at DESC, a.id
+LIMIT $4
+`
+
+type ListSignInAttemptsForAdminParams struct {
+	UserID   uuid.UUID          `json:"user_id"`
+	FromAt   pgtype.Timestamptz `json:"from_at"`
+	ToAt     pgtype.Timestamptz `json:"to_at"`
+	RowLimit int32              `json:"row_limit"`
+}
+
+type ListSignInAttemptsForAdminRow struct {
+	Method    string      `json:"method"`
+	Outcome   string      `json:"outcome"`
+	Ip        pgtype.Text `json:"ip"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+func (q *Queries) ListSignInAttemptsForAdmin(ctx context.Context, arg ListSignInAttemptsForAdminParams) ([]ListSignInAttemptsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listSignInAttemptsForAdmin,
+		arg.UserID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSignInAttemptsForAdminRow{}
+	for rows.Next() {
+		var i ListSignInAttemptsForAdminRow
+		if err := rows.Scan(
+			&i.Method,
+			&i.Outcome,
+			&i.Ip,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserSignInAttempts = `-- name: ListUserSignInAttempts :many
 SELECT method, outcome, ip, created_at
 FROM sign_in_attempts

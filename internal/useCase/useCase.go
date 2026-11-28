@@ -61,6 +61,7 @@ import (
 	adminDashboardUseCase "github.com/cybericebox/backend/internal/useCase/adminDashboard"
 	assistantUseCase "github.com/cybericebox/backend/internal/useCase/assistant"
 	authUseCase "github.com/cybericebox/backend/internal/useCase/auth"
+	clientAddressUseCase "github.com/cybericebox/backend/internal/useCase/clientAddress"
 	errorJournalUseCase "github.com/cybericebox/backend/internal/useCase/errorJournal"
 	eventUseCase "github.com/cybericebox/backend/internal/useCase/event"
 	eventAnalyticsUseCase "github.com/cybericebox/backend/internal/useCase/eventAnalytics"
@@ -129,6 +130,8 @@ type (
 		Assistant *assistantUseCase.UseCase
 		// LabActivity pulls the laboratory's activity reports for the statistics sent to cyber-brain.
 		LabActivity *labActivityUseCase.UseCase
+		// ClientAddress gives the platform admin the client addresses kept for one person.
+		*clientAddressUseCase.Reader
 	}
 	Dependencies struct {
 		Repo            *repository.Repository
@@ -643,5 +646,6 @@ func NewUseCase(deps Dependencies) *UseCase {
 		inboxRequests,
 		assistantUC,
 		labActivityUC,
+		clientAddressUseCase.New(deps.Repo),
 	}
 }

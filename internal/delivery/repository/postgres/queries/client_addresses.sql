@@ -85,3 +85,31 @@ WHERE ctid IN (SELECT a.ctid
                ORDER BY a.last_seen_at
                LIMIT sqlc.arg(batch_size)
                FOR UPDATE SKIP LOCKED);
+
+-- name: ListLabClientAddressesForAdmin :many
+-- The platform admin's view of one person's lab client addresses (the same table as the person's export).
+SELECT a.surface,
+       a.address,
+       a.event_id,
+       COALESCE(e.name, '')::text AS event_name,
+       COALESCE(t.name, '')::text AS team_name,
+       a.first_seen_at,
+       a.last_seen_at
+FROM lab_client_addresses a
+         LEFT JOIN events e ON e.id = a.event_id
+         LEFT JOIN event_teams t ON t.id = a.event_team_id
+WHERE a.user_id = sqlc.arg(user_id)::uuid
+  AND (sqlc.narg(surface)::text IS NULL OR a.surface = sqlc.narg(surface)::text)
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.last_seen_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR a.first_seen_at <= sqlc.narg(to_at)::timestamptz)
+ORDER BY a.last_seen_at DESC, a.surface, a.address
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListSignInAttemptsForAdmin :many
+SELECT a.method, a.outcome, a.ip, a.created_at
+FROM sign_in_attempts a
+WHERE a.user_id = sqlc.arg(user_id)::uuid
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.created_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR a.created_at <= sqlc.narg(to_at)::timestamptz)
+ORDER BY a.created_at DESC, a.id
+LIMIT sqlc.arg(row_limit);

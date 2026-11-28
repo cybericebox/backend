@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/cybericebox/backend/internal/delivery/repository/labActivityRepo"
+	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
 	"github.com/cybericebox/backend/internal/delivery/repository/retentionRepo"
 	labBindingModel "github.com/cybericebox/backend/internal/model/labBinding"
 	"github.com/cybericebox/backend/internal/testhelpers"
@@ -72,6 +74,27 @@ func TestLabClientAddresses_KeptWidenedAndErased(t *testing.T) {
 	if wide := rtCount(t, db, `SELECT count(*) FROM lab_client_addresses WHERE user_id = $1 AND last_seen_at - first_seen_at = interval '2 hours'`, userID); wide != 1 {
 		t.Fatalf("widened rows = %d, want 1", wide)
 	}
+	// The platform admin reads the same rows, filtered by surface and time.
+	all, err := db.Queries.ListLabClientAddressesForAdmin(ctx, postgres.ListLabClientAddressesForAdminParams{UserID: userID, RowLimit: 10})
+	if err != nil || len(all) != 2 {
+		t.Fatalf("admin list = %d rows (%v), want 2", len(all), err)
+	}
+	vpn, err := db.Queries.ListLabClientAddressesForAdmin(ctx, postgres.ListLabClientAddressesForAdminParams{UserID: userID, Surface: pgtype.Text{String: "vpn", Valid: true}, RowLimit: 10})
+	if err != nil || len(vpn) != 1 || vpn[0].Surface != "vpn" {
+		t.Fatalf("admin list of vpn = %v (%v), want the one vpn row", vpn, err)
+	}
+
+	// The address cursor of a group is its own and moves forward.
+	if err = labs.SaveAddressCursor(ctx, group, "c-1", rtNow); err != nil {
+		t.Fatal(err)
+	}
+	if err = labs.SaveAddressCursor(ctx, group, "c-2", rtNow); err != nil {
+		t.Fatal(err)
+	}
+	if cur, found, curErr := labs.AddressCursor(ctx, group); curErr != nil || !found || cur != "c-2" {
+		t.Fatalf("address cursor = %q found=%v err=%v, want c-2", cur, found, curErr)
+	}
+
 	const batch = 1
 	if n := rtDrain(t, batch, func() (int64, error) { return retention.PurgeLabClientAddresses(ctx, rtNow.AddDate(0, 0, -90), batch) }); n != 2 {
 		t.Fatalf("lab client addresses purged = %d, want 2", n)

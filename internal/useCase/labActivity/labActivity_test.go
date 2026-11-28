@@ -26,12 +26,29 @@ type fakeAgent struct {
 	errs    []error // an error for the call of the same index, nil for none
 	asked   []string
 	calls   int
+
+	addrPages []infraModel.ActivityPage
+	addrErr   error
+	addrAsked []string
 }
 
 func (a *fakeAgent) ActivityFeature(context.Context, string) (infraModel.ActivityFeature, error) {
 	f := a.feature
 	f.Enabled = a.enabled
 	return f, nil
+}
+
+// GroupClientAddresses serves addrPages in order (an error of addrErr first when set) and records the cursors asked with.
+func (a *fakeAgent) GroupClientAddresses(_ context.Context, _, cursor string, _ int32) (infraModel.ActivityPage, error) {
+	a.addrAsked = append(a.addrAsked, cursor)
+	i := len(a.addrAsked) - 1
+	if a.addrErr != nil {
+		return infraModel.ActivityPage{}, a.addrErr
+	}
+	if i >= len(a.addrPages) {
+		return infraModel.ActivityPage{NextCursor: cursor}, nil
+	}
+	return a.addrPages[i], nil
 }
 
 func (a *fakeAgent) GroupActivity(_ context.Context, _, cursor string, _ int32) (infraModel.ActivityPage, error) {
@@ -49,16 +66,17 @@ func (a *fakeAgent) GroupActivity(_ context.Context, _, cursor string, _ int32) 
 
 // memStore folds batches the way the statement does, to check what a pull hands to the store.
 type memStore struct {
-	cursors  map[string]string
-	features map[string]labActivityRepo.Cursor
-	gaps     map[string]bool
-	applied  []labActivityRepo.Batch
-	egress   map[string]bool
-	bytes    map[string]int64
-	instance []labActivityRepo.Instance
-	touch    bool // what OfClient says of the group
-	seen     []labActivityRepo.Sighting
-	order    []string
+	cursors     map[string]string
+	features    map[string]labActivityRepo.Cursor
+	gaps        map[string]bool
+	applied     []labActivityRepo.Batch
+	egress      map[string]bool
+	bytes       map[string]int64
+	instance    []labActivityRepo.Instance
+	touch       bool // what OfClient says of the group
+	seen        []labActivityRepo.Sighting
+	addrCursors map[string]string
+	order       []string
 }
 
 func newStore() *memStore {
@@ -100,6 +118,24 @@ func (s *memStore) OfClient(_ context.Context, _, lab, client string, _ time.Tim
 		return labActivityRepo.Figures{}, false, nil
 	}
 	return labActivityRepo.Figures{DeviceTouch: s.touch, EgressUsed: s.egress[lab], VPNBytes: s.bytes[lab+"/"+client]}, true, nil
+}
+
+func (s *memStore) AddressGroups(context.Context, time.Time) ([]string, error) {
+	return []string{"g-1"}, nil
+}
+
+func (s *memStore) AddressCursor(_ context.Context, g string) (string, bool, error) {
+	c, ok := s.addrCursors[g]
+	return c, ok, nil
+}
+
+func (s *memStore) SaveAddressCursor(_ context.Context, g, cursor string, _ time.Time) error {
+	s.order = append(s.order, "cursor")
+	if s.addrCursors == nil {
+		s.addrCursors = map[string]string{}
+	}
+	s.addrCursors[g] = cursor
+	return nil
 }
 
 func (s *memStore) RecordAddresses(_ context.Context, _ string, sightings []labActivityRepo.Sighting) error {
@@ -291,15 +327,31 @@ func TestSightingsKeepOnlyPublicAddressesOfParticipants(t *testing.T) {
 	assert.Empty(t, labActivity.Fold([]infraModel.ActivityEvent{addressOf(client, "203.0.113.7", "web", 1000, 2000)}).Clients, "an address is never a figure")
 }
 
-func TestAPullKeepsTheAddressesBeforeItMovesTheCursor(t *testing.T) {
+func TestTheAddressPullKeepsTheSightingsBeforeItMovesItsOwnCursor(t *testing.T) {
 	user := uuid.Must(uuid.NewV7())
-	a := &fakeAgent{enabled: true, pages: []infraModel.ActivityPage{{
-		Events:     []infraModel.ActivityEvent{addressOf(labBindingModel.ParticipantClientName(user), "203.0.113.7", "web", 1000, 2000), egress("l-1")},
-		NextCursor: "c-1",
-	}}}
+	a := &fakeAgent{enabled: true, addrPages: []infraModel.ActivityPage{
+		{Events: []infraModel.ActivityEvent{addressOf(labBindingModel.ParticipantClientName(user), "203.0.113.7", "web", 1000, 2000)}, NextCursor: "a-1", HasMore: true},
+		{NextCursor: "a-2"},
+	}}
 	s := newStore()
-	require.NoError(t, newUC(a, s).PullGroup(context.Background(), "g-1"))
+	s.addrCursors = map[string]string{"g-1": "a-0"}
+	require.NoError(t, newUC(a, s).PullGroupAddresses(context.Background(), "g-1"))
+	assert.Equal(t, []string{"a-0", "a-1"}, a.addrAsked)
 	require.Len(t, s.seen, 1)
 	assert.Equal(t, user, s.seen[0].UserID)
-	assert.Equal(t, []string{"addresses", "apply"}, s.order, "a failed save is read again: the cursor has not moved")
+	assert.Equal(t, []string{"addresses", "cursor", "cursor"}, s.order, "a failed save is read again: the cursor has not moved")
+	assert.Equal(t, "a-2", s.addrCursors["g-1"])
+	assert.Empty(t, s.cursors, "the statistics cursor is not touched")
+	assert.Zero(t, a.calls, "the statistics pull is not used")
+}
+
+func TestTheAddressPullDoesNotNeedTheStatisticsAndIgnoresRefusals(t *testing.T) {
+	off := &fakeAgent{enabled: false}
+	require.NoError(t, newUC(off, newStore()).PullGroupAddresses(context.Background(), "g-1"))
+	assert.Empty(t, off.addrAsked)
+	older := &fakeAgent{enabled: true, addrErr: infraModel.ErrActivityCursor}
+	require.NoError(t, newUC(older, newStore()).PullGroupAddresses(context.Background(), "g-1"))
+	assert.Len(t, older.addrAsked, 1, "an agent that refuses the first read is left alone, not asked fifty times")
+	gone := &fakeAgent{enabled: true, addrErr: infraModel.ErrActivityGroupGone}
+	require.NoError(t, newUC(gone, newStore()).PullGroupAddresses(context.Background(), "g-1"))
 }

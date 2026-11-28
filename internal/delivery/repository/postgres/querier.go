@@ -745,6 +745,7 @@ type Querier interface {
 	// exchanged with it, the distinct lab addresses it reached and its console time (a session open, or longer than the cap, is
 	// counted up to max_session_seconds). No row: the lab has no report.
 	GetLabActivityOfClient(ctx context.Context, arg GetLabActivityOfClientParams) (GetLabActivityOfClientRow, error)
+	GetLabAddressCursor(ctx context.Context, labGroupName string) (string, error)
 	GetLabArchiveChunkForScrub(ctx context.Context, id uuid.UUID) (GetLabArchiveChunkForScrubRow, error)
 	GetLabBinding(ctx context.Context, arg GetLabBindingParams) (LabBinding, error)
 	// The earliest moment a lab of this task existed for the team; 0001-01-01 when
@@ -1449,10 +1450,15 @@ type Querier interface {
 	// The lab groups whose activity the daemon pulls: the groups of the events whose statistics collection is on (final or
 	// continuous) while the event runs and for an hour after it ends (the laboratory keeps a short ring).
 	ListLabActivityGroups(ctx context.Context, arg ListLabActivityGroupsParams) ([]string, error)
+	// The lab groups whose client address facts are pulled: every group of an event while it runs and for an hour after it ends,
+	// whatever the statistics mode (the addresses are not statistics).
+	ListLabAddressGroups(ctx context.Context, now time.Time) ([]string, error)
 	// The archive chunks of an event after the given id, a page at a time.
 	ListLabArchiveChunksForScrub(ctx context.Context, arg ListLabArchiveChunksForScrubParams) ([]ListLabArchiveChunksForScrubRow, error)
 	// The challenges that share one Lab of a team.
 	ListLabBindingChallenges(ctx context.Context, arg ListLabBindingChallengesParams) ([]uuid.UUID, error)
+	// The platform admin's view of one person's lab client addresses (the same table as the person's export).
+	ListLabClientAddressesForAdmin(ctx context.Context, arg ListLabClientAddressesForAdminParams) ([]ListLabClientAddressesForAdminRow, error)
 	// Accounts erased from the lab telemetry that have not settled yet, a page at a time by (queued_at, user_id).
 	ListLabTelemetryErasures(ctx context.Context, arg ListLabTelemetryErasuresParams) ([]LabTelemetryErasure, error)
 	// Spans of a team that overlap [since, until].
@@ -1752,6 +1758,7 @@ type Querier interface {
 	// once the archive passed every raw row of its events that arrived within that day; one that never can (the event
 	// has no rollup row, the rows are gone or stuck) is closed after force_before all the same.
 	ListSettledLabTelemetryErasures(ctx context.Context, arg ListSettledLabTelemetryErasuresParams) ([]ListSettledLabTelemetryErasuresRow, error)
+	ListSignInAttemptsForAdmin(ctx context.Context, arg ListSignInAttemptsForAdminParams) ([]ListSignInAttemptsForAdminRow, error)
 	// scope_filter: 'platform' = platform banners, otherwise the Event id.
 	ListSiteBanners(ctx context.Context, scopeFilter string) ([]SiteBanner, error)
 	ListSolveIntegrityReviews(ctx context.Context, eventID uuid.UUID) ([]ListSolveIntegrityReviewsRow, error)
@@ -2069,6 +2076,7 @@ type Querier interface {
 	// Drops the figures of labs nothing needs any more: no event binding names the lab (the event or its lab is gone, or it was a
 	// test lab) and nothing was reported for it since the cutoff; then the cursors of groups left without a lab.
 	PurgeLabActivity(ctx context.Context, before time.Time) error
+	PurgeLabAddressCursors(ctx context.Context, before time.Time) error
 	PurgeLabClientAddresses(ctx context.Context, arg PurgeLabClientAddressesParams) (int64, error)
 	// The delivery journal: a dispatch and (cascade) its per-channel targets,
 	// which hold the recipient address and transport errors.
@@ -2347,6 +2355,7 @@ type Querier interface {
 	SetInfrastructureAgentMaxDevice(ctx context.Context, arg SetInfrastructureAgentMaxDeviceParams) (int64, error)
 	// The retired keys that are still waiting for RemoveAccessKey.
 	SetInfrastructureAgentRetiredKeys(ctx context.Context, arg SetInfrastructureAgentRetiredKeysParams) (int64, error)
+	SetLabAddressCursor(ctx context.Context, arg SetLabAddressCursorParams) error
 	SetLabTelemetryErasureWindows(ctx context.Context, arg SetLabTelemetryErasureWindowsParams) error
 	// The platform footer (a Lexical document; NULL = the built-in default) lives
 	// on the platform identity row; saving it leaves the sender fields as they are

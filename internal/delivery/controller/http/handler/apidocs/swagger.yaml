@@ -532,6 +532,45 @@ definitions:
       Name:
         type: string
     type: object
+  clientAddress.labAddressItem:
+    properties:
+      Address:
+        type: string
+      EventID:
+        type: string
+      EventName:
+        type: string
+      FirstSeenAt:
+        type: string
+      LastSeenAt:
+        type: string
+      Surface:
+        type: string
+      TeamName:
+        type: string
+    type: object
+  clientAddress.listResponse:
+    properties:
+      LabAddresses:
+        items:
+          $ref: '#/definitions/clientAddress.labAddressItem'
+        type: array
+      SignInAttempts:
+        items:
+          $ref: '#/definitions/clientAddress.signInItem'
+        type: array
+    type: object
+  clientAddress.signInItem:
+    properties:
+      CreatedAt:
+        type: string
+      IP:
+        type: string
+      Method:
+        type: string
+      Outcome:
+        type: string
+    type: object
   dashboard.attentionItemResponse:
     properties:
       At:
@@ -14983,6 +15022,52 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
       summary: Admin audit journal as CSV (same filters, no paging)
+      tags:
+      - admin
+  /admin/client-addresses:
+    get:
+      description: Personal data, kept 90 days. Platform admins only; the person reads
+        the same in the data export.
+      parameters:
+      - description: the person
+        in: query
+        name: userID
+        required: true
+        type: string
+      - description: 'web, console, vpn or sign-in (empty: everything)'
+        in: query
+        name: surface
+        type: string
+      - description: seen not before (RFC3339)
+        in: query
+        name: from
+        type: string
+      - description: seen not after (RFC3339)
+        in: query
+        name: to
+        type: string
+      - description: at most this many rows of each list, 1-500 (default 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/clientAddress.listResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Client addresses kept for one person (lab web, console, VPN and sign-in
+        attempts), newest first
       tags:
       - admin
   /admin/dashboard:

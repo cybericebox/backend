@@ -15,3 +15,12 @@ CREATE TABLE lab_client_addresses
     UNIQUE NULLS NOT DISTINCT (user_id, surface, address, event_id, event_team_id)
 );
 CREATE INDEX lab_client_addresses_last_seen_idx ON lab_client_addresses (last_seen_at);
+
+-- Where the next pull of the client address facts of a lab group starts. A separate cursor from lab_activity_cursors: the
+-- addresses are pulled for every event lab group, whatever the statistics mode, and nothing of them enters the statistics.
+CREATE TABLE lab_address_cursors
+(
+    lab_group_name text        PRIMARY KEY,
+    cursor         text        NOT NULL,
+    updated_at     timestamptz NOT NULL
+);

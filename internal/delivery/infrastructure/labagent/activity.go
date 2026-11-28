@@ -15,7 +15,23 @@ import (
 // GroupActivity asks the agent for the raw activity facts of one lab group since a cursor (contract 2.5). The cursor is the one
 // the agent gave, passed back unchanged; empty starts from the oldest event it keeps.
 func (c *Client) GroupActivity(ctx context.Context, group, cursor string, limit int32) (infraModel.ActivityPage, error) {
-	res, err := c.GetLabGroupActivity(ctx, &labpb.GetLabGroupActivityRequest{LabGroupName: group, Cursor: cursor, Limit: limit})
+	return c.groupActivity(ctx, group, cursor, limit, statisticsKinds)
+}
+
+// GroupClientAddresses asks for the client address facts only (contract 3.3), with a cursor of their own.
+func (c *Client) GroupClientAddresses(ctx context.Context, group, cursor string, limit int32) (infraModel.ActivityPage, error) {
+	return c.groupActivity(ctx, group, cursor, limit, []labpb.ActivityKind{labpb.ActivityKind_ACTIVITY_KIND_CLIENT_ADDRESS})
+}
+
+// statisticsKinds are the facts the figures of the statistics are built from: never the client addresses (personal data).
+var statisticsKinds = []labpb.ActivityKind{
+	labpb.ActivityKind_ACTIVITY_KIND_INTERNET_EGRESS,
+	labpb.ActivityKind_ACTIVITY_KIND_CONSOLE_SESSION,
+	labpb.ActivityKind_ACTIVITY_KIND_DEVICE_TOUCH,
+}
+
+func (c *Client) groupActivity(ctx context.Context, group, cursor string, limit int32, kinds []labpb.ActivityKind) (infraModel.ActivityPage, error) {
+	res, err := c.GetLabGroupActivity(ctx, &labpb.GetLabGroupActivityRequest{LabGroupName: group, Cursor: cursor, Limit: limit, Kinds: kinds})
 	if err != nil {
 		switch status.Code(err) {
 		case codes.FailedPrecondition:
@@ -91,4 +107,16 @@ func (f *Fleet) GroupActivity(ctx context.Context, group, cursor string, limit i
 		return infraModel.ActivityPage{}, err
 	}
 	return c.GroupActivity(ctx, group, cursor, limit)
+}
+
+// GroupClientAddresses is the agent's page of the group's client address facts. A group without an agent is gone.
+func (f *Fleet) GroupClientAddresses(ctx context.Context, group, cursor string, limit int32) (infraModel.ActivityPage, error) {
+	c, err := f.route(ctx, group)
+	if errors.Is(err, errNoPlacement) {
+		return infraModel.ActivityPage{}, infraModel.ErrActivityGroupGone
+	}
+	if err != nil {
+		return infraModel.ActivityPage{}, err
+	}
+	return c.GroupClientAddresses(ctx, group, cursor, limit)
 }

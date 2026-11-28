@@ -154,6 +154,19 @@ func (q *Queries) GetLabActivityOfClient(ctx context.Context, arg GetLabActivity
 	return i, err
 }
 
+const getLabAddressCursor = `-- name: GetLabAddressCursor :one
+SELECT cursor
+FROM lab_address_cursors
+WHERE lab_group_name = $1
+`
+
+func (q *Queries) GetLabAddressCursor(ctx context.Context, labGroupName string) (string, error) {
+	row := q.db.QueryRow(ctx, getLabAddressCursor, labGroupName)
+	var cursor string
+	err := row.Scan(&cursor)
+	return cursor, err
+}
+
 const listAssistantLabActivity = `-- name: ListAssistantLabActivity :many
 WITH inst AS (
     SELECT DISTINCT lb.event_id, lb.event_team_id, ec.event_exercise_id, lb.lab_group_name, lb.lab_name
@@ -288,6 +301,37 @@ func (q *Queries) ListLabActivityGroups(ctx context.Context, arg ListLabActivity
 	return items, nil
 }
 
+const listLabAddressGroups = `-- name: ListLabAddressGroups :many
+SELECT DISTINCT lb.lab_group_name
+FROM events e
+         JOIN lab_bindings lb ON lb.event_id = e.id
+WHERE e.start_at <= $1::timestamptz
+  AND COALESCE(e.manual_finished_at, e.finish_at, 'infinity'::timestamptz) + interval '1 hour' > $1::timestamptz
+ORDER BY 1
+`
+
+// The lab groups whose client address facts are pulled: every group of an event while it runs and for an hour after it ends,
+// whatever the statistics mode (the addresses are not statistics).
+func (q *Queries) ListLabAddressGroups(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLabAddressGroups, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var lab_group_name string
+		if err := rows.Scan(&lab_group_name); err != nil {
+			return nil, err
+		}
+		items = append(items, lab_group_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgeLabActivity = `-- name: PurgeLabActivity :exec
 WITH gone AS (
     DELETE FROM lab_activity a
@@ -311,5 +355,33 @@ WHERE k.updated_at < $1::timestamptz
 // test lab) and nothing was reported for it since the cutoff; then the cursors of groups left without a lab.
 func (q *Queries) PurgeLabActivity(ctx context.Context, before time.Time) error {
 	_, err := q.db.Exec(ctx, purgeLabActivity, before)
+	return err
+}
+
+const purgeLabAddressCursors = `-- name: PurgeLabAddressCursors :exec
+DELETE FROM lab_address_cursors k
+WHERE k.updated_at < $1::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM lab_bindings lb WHERE lb.lab_group_name = k.lab_group_name)
+`
+
+func (q *Queries) PurgeLabAddressCursors(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, purgeLabAddressCursors, before)
+	return err
+}
+
+const setLabAddressCursor = `-- name: SetLabAddressCursor :exec
+INSERT INTO lab_address_cursors (lab_group_name, cursor, updated_at)
+VALUES ($1, $2, $3::timestamptz)
+ON CONFLICT (lab_group_name) DO UPDATE SET cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at
+`
+
+type SetLabAddressCursorParams struct {
+	LabGroupName string    `json:"lab_group_name"`
+	Cursor       string    `json:"cursor"`
+	Now          time.Time `json:"now"`
+}
+
+func (q *Queries) SetLabAddressCursor(ctx context.Context, arg SetLabAddressCursorParams) error {
+	_, err := q.db.Exec(ctx, setLabAddressCursor, arg.LabGroupName, arg.Cursor, arg.Now)
 	return err
 }

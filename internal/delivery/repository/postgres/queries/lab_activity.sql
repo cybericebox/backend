@@ -134,3 +134,28 @@ DELETE FROM lab_activity_cursors k
 WHERE k.updated_at < sqlc.arg(before)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM lab_activity a WHERE a.lab_group_name = k.lab_group_name)
   AND NOT EXISTS (SELECT 1 FROM lab_bindings lb WHERE lb.lab_group_name = k.lab_group_name);
+
+-- name: ListLabAddressGroups :many
+-- The lab groups whose client address facts are pulled: every group of an event while it runs and for an hour after it ends,
+-- whatever the statistics mode (the addresses are not statistics).
+SELECT DISTINCT lb.lab_group_name
+FROM events e
+         JOIN lab_bindings lb ON lb.event_id = e.id
+WHERE e.start_at <= sqlc.arg(now)::timestamptz
+  AND COALESCE(e.manual_finished_at, e.finish_at, 'infinity'::timestamptz) + interval '1 hour' > sqlc.arg(now)::timestamptz
+ORDER BY 1;
+
+-- name: GetLabAddressCursor :one
+SELECT cursor
+FROM lab_address_cursors
+WHERE lab_group_name = sqlc.arg(lab_group_name);
+
+-- name: SetLabAddressCursor :exec
+INSERT INTO lab_address_cursors (lab_group_name, cursor, updated_at)
+VALUES (sqlc.arg(lab_group_name), sqlc.arg(cursor), sqlc.arg(now)::timestamptz)
+ON CONFLICT (lab_group_name) DO UPDATE SET cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at;
+
+-- name: PurgeLabAddressCursors :exec
+DELETE FROM lab_address_cursors k
+WHERE k.updated_at < sqlc.arg(before)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM lab_bindings lb WHERE lb.lab_group_name = k.lab_group_name);

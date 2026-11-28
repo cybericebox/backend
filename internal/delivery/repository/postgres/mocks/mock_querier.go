@@ -6318,6 +6318,21 @@ func (mr *MockQuerierMockRecorder) GetLabActivityOfClient(ctx, arg any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLabActivityOfClient", reflect.TypeOf((*MockQuerier)(nil).GetLabActivityOfClient), ctx, arg)
 }
 
+// GetLabAddressCursor mocks base method.
+func (m *MockQuerier) GetLabAddressCursor(ctx context.Context, labGroupName string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLabAddressCursor", ctx, labGroupName)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLabAddressCursor indicates an expected call of GetLabAddressCursor.
+func (mr *MockQuerierMockRecorder) GetLabAddressCursor(ctx, labGroupName any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLabAddressCursor", reflect.TypeOf((*MockQuerier)(nil).GetLabAddressCursor), ctx, labGroupName)
+}
+
 // GetLabArchiveChunkForScrub mocks base method.
 func (m *MockQuerier) GetLabArchiveChunkForScrub(ctx context.Context, id uuid.UUID) (postgres.GetLabArchiveChunkForScrubRow, error) {
 	m.ctrl.T.Helper()
@@ -10690,6 +10705,21 @@ func (mr *MockQuerierMockRecorder) ListLabActivityGroups(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListLabActivityGroups", reflect.TypeOf((*MockQuerier)(nil).ListLabActivityGroups), ctx, arg)
 }
 
+// ListLabAddressGroups mocks base method.
+func (m *MockQuerier) ListLabAddressGroups(ctx context.Context, now time.Time) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListLabAddressGroups", ctx, now)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListLabAddressGroups indicates an expected call of ListLabAddressGroups.
+func (mr *MockQuerierMockRecorder) ListLabAddressGroups(ctx, now any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListLabAddressGroups", reflect.TypeOf((*MockQuerier)(nil).ListLabAddressGroups), ctx, now)
+}
+
 // ListLabArchiveChunksForScrub mocks base method.
 func (m *MockQuerier) ListLabArchiveChunksForScrub(ctx context.Context, arg postgres.ListLabArchiveChunksForScrubParams) ([]postgres.ListLabArchiveChunksForScrubRow, error) {
 	m.ctrl.T.Helper()
@@ -10718,6 +10748,21 @@ func (m *MockQuerier) ListLabBindingChallenges(ctx context.Context, arg postgres
 func (mr *MockQuerierMockRecorder) ListLabBindingChallenges(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListLabBindingChallenges", reflect.TypeOf((*MockQuerier)(nil).ListLabBindingChallenges), ctx, arg)
+}
+
+// ListLabClientAddressesForAdmin mocks base method.
+func (m *MockQuerier) ListLabClientAddressesForAdmin(ctx context.Context, arg postgres.ListLabClientAddressesForAdminParams) ([]postgres.ListLabClientAddressesForAdminRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListLabClientAddressesForAdmin", ctx, arg)
+	ret0, _ := ret[0].([]postgres.ListLabClientAddressesForAdminRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListLabClientAddressesForAdmin indicates an expected call of ListLabClientAddressesForAdmin.
+func (mr *MockQuerierMockRecorder) ListLabClientAddressesForAdmin(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListLabClientAddressesForAdmin", reflect.TypeOf((*MockQuerier)(nil).ListLabClientAddressesForAdmin), ctx, arg)
 }
 
 // ListLabTelemetryErasures mocks base method.
@@ -12023,6 +12068,21 @@ func (m *MockQuerier) ListSettledLabTelemetryErasures(ctx context.Context, arg p
 func (mr *MockQuerierMockRecorder) ListSettledLabTelemetryErasures(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSettledLabTelemetryErasures", reflect.TypeOf((*MockQuerier)(nil).ListSettledLabTelemetryErasures), ctx, arg)
+}
+
+// ListSignInAttemptsForAdmin mocks base method.
+func (m *MockQuerier) ListSignInAttemptsForAdmin(ctx context.Context, arg postgres.ListSignInAttemptsForAdminParams) ([]postgres.ListSignInAttemptsForAdminRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListSignInAttemptsForAdmin", ctx, arg)
+	ret0, _ := ret[0].([]postgres.ListSignInAttemptsForAdminRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListSignInAttemptsForAdmin indicates an expected call of ListSignInAttemptsForAdmin.
+func (mr *MockQuerierMockRecorder) ListSignInAttemptsForAdmin(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSignInAttemptsForAdmin", reflect.TypeOf((*MockQuerier)(nil).ListSignInAttemptsForAdmin), ctx, arg)
 }
 
 // ListSiteBanners mocks base method.
@@ -13973,6 +14033,20 @@ func (mr *MockQuerierMockRecorder) PurgeLabActivity(ctx, before any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeLabActivity", reflect.TypeOf((*MockQuerier)(nil).PurgeLabActivity), ctx, before)
 }
 
+// PurgeLabAddressCursors mocks base method.
+func (m *MockQuerier) PurgeLabAddressCursors(ctx context.Context, before time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeLabAddressCursors", ctx, before)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PurgeLabAddressCursors indicates an expected call of PurgeLabAddressCursors.
+func (mr *MockQuerierMockRecorder) PurgeLabAddressCursors(ctx, before any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeLabAddressCursors", reflect.TypeOf((*MockQuerier)(nil).PurgeLabAddressCursors), ctx, before)
+}
+
 // PurgeLabClientAddresses mocks base method.
 func (m *MockQuerier) PurgeLabClientAddresses(ctx context.Context, arg postgres.PurgeLabClientAddressesParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -15765,6 +15839,20 @@ func (m *MockQuerier) SetInfrastructureAgentRetiredKeys(ctx context.Context, arg
 func (mr *MockQuerierMockRecorder) SetInfrastructureAgentRetiredKeys(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetInfrastructureAgentRetiredKeys", reflect.TypeOf((*MockQuerier)(nil).SetInfrastructureAgentRetiredKeys), ctx, arg)
+}
+
+// SetLabAddressCursor mocks base method.
+func (m *MockQuerier) SetLabAddressCursor(ctx context.Context, arg postgres.SetLabAddressCursorParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetLabAddressCursor", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetLabAddressCursor indicates an expected call of SetLabAddressCursor.
+func (mr *MockQuerierMockRecorder) SetLabAddressCursor(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetLabAddressCursor", reflect.TypeOf((*MockQuerier)(nil).SetLabAddressCursor), ctx, arg)
 }
 
 // SetLabTelemetryErasureWindows mocks base method.
