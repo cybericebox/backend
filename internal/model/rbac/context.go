@@ -19,6 +19,8 @@ type Claims struct {
 	// SignedInAt is when the session was opened (from the cookie ticket), not when the cookie was last
 	// re-issued; the "recent sign-in" check of sensitive actions reads it.
 	SignedInAt time.Time
+	// AccessVersion is users.access_version at the time of the request: the key of the grant cache (authz.CachedStore).
+	AccessVersion int64
 }
 
 type currentUserSessionCtxKey struct{}

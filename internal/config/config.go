@@ -369,6 +369,10 @@ type (
 	// AuthzConfig switches parts of the access-control model on one at a time (access-control plan, "Flags"). Every
 	// switch is off by default: nothing changes until it is turned on, and turning it off again loses no data.
 	AuthzConfig struct {
+		// Mode (AUTHZ_MODE) says which check decides a route: "gate" (the default; today's role gate decides), "compare"
+		// (the gate decides and the key check runs beside it, every disagreement is logged and counted) or "keys" (the
+		// key check decides). Read at start, so an environment switches without a rebuild.
+		Mode string `env:"MODE" envDefault:"gate"`
 		// StepUpRequired (AUTHZ_STEP_UP_REQUIRED): grant, role, group and owner changes need a step-up made on the
 		// session in the last 5 minutes (protection.RequireStepUp). Off: those routes do not ask for one.
 		StepUpRequired bool `env:"STEP_UP_REQUIRED" envDefault:"false"`
@@ -1272,6 +1276,11 @@ func MustGetConfig() *Config {
 	}
 	if err = instance.Auth.ValidateSession(); err != nil {
 		log.Fatal().Err(err).Msg("Config: invalid session configuration")
+	}
+	switch instance.Auth.Authz.Mode {
+	case "gate", "compare", "keys":
+	default:
+		log.Fatal().Str("mode", instance.Auth.Authz.Mode).Msg("Config: AUTHZ_MODE is not gate, compare or keys")
 	}
 	for _, weakness := range instance.Auth.Weaknesses() {
 		if instance.Environment == Production {

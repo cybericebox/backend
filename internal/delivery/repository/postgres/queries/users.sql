@@ -50,7 +50,7 @@ WHERE id = sqlc.arg(id);
 
 -- name: GetUserAccess :one
 -- The one query per signed-in request: the global role and the status (blocked) of the caller.
-SELECT role, status
+SELECT role, status, access_version
 FROM users
 WHERE id = $1
   AND deleted_at IS NULL;

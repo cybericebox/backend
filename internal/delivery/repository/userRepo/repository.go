@@ -227,6 +227,8 @@ func (r *Repository) TouchLastSeen(ctx context.Context, id uuid.UUID, at time.Ti
 type Access struct {
 	Role   string
 	Status userModel.UserStatus
+	// Version is users.access_version: it changes with every change of the user's grants.
+	Version int64
 }
 
 // GetAccess is the one query of a signed-in request (not found for a deleted account).
@@ -235,7 +237,7 @@ func (r *Repository) GetAccess(ctx context.Context, id uuid.UUID) (Access, error
 	if err != nil {
 		return Access{}, err
 	}
-	return Access{Role: row.Role, Status: userModel.UserStatus(row.Status)}, nil
+	return Access{Role: row.Role, Status: userModel.UserStatus(row.Status), Version: row.AccessVersion}, nil
 }
 
 // ── provider links (part of the User aggregate identity) ──
