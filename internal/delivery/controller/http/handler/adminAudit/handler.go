@@ -49,7 +49,7 @@ func New(useCase IUseCase, prot IProtection) *Handler { return &Handler{useCase,
 
 func (h *Handler) Init(r *gin.RouterGroup) {
 	// Appendix A.3.3 #52, #53 of the access spec.
-	read := h.prot.Route(authz.AnyOf(authz.SourcePlatform, authz.PlatformAuditRead), h.prot.RequirePermission(rbac.PermPlatformAuditRead))
+	read := h.prot.Route(authz.AnyOf(authz.SourcePlatform, authz.PlatformAuditRead).WithData(authz.PlatformAddressesRead), h.prot.RequirePermission(rbac.PermPlatformAuditRead))
 	r.GET("admin/audit-log", read, h.list)
 	r.GET("admin/audit-log/export", read, h.export)
 }

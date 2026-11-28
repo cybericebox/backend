@@ -22,6 +22,7 @@ var wantRoleKeys = map[RoleName][]Key{
 		"access.grants.delete",
 		"access.audit.read",
 		"platform.audit.read",
+		"platform.addresses.read",
 		"events.list",
 		"events.read",
 		"events.create",

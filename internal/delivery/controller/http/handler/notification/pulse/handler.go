@@ -81,8 +81,8 @@ func NewPulseAPIHandler(useCase IUseCase, prot IProtection, site gin.HandlerFunc
 
 // Init mounts the pulse and the banners under <notifications>/.
 func (h *Handler) Init(router *gin.RouterGroup) {
-	router.GET("pulse", h.prot.RequirePermission(rbac.PermBannersView), h.site, h.pulse)
-	router.GET("banners", h.prot.RequirePermission(rbac.PermBannersView), h.site, h.banners)
+	router.GET("pulse", h.prot.Route(authz.AnyOf(authz.SourcePublic(), authz.BannersView), h.prot.RequirePermission(rbac.PermBannersView)), h.site, h.pulse)
+	router.GET("banners", h.prot.Route(authz.AnyOf(authz.SourcePublic(), authz.BannersView), h.prot.RequirePermission(rbac.PermBannersView)), h.site, h.banners)
 	router.PATCH("banners/:id/dismiss", h.prot.Route(authz.AnyOf(authz.SourceSelf, authz.NotificationsSelf), h.prot.RequirePermission(rbac.PermNotificationsSelf)), h.dismissBanner)
 }
 

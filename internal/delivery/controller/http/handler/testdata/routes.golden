@@ -2,9 +2,9 @@ GET    /api/admin/assistant/statistics | gate: platform.settings.read | layers: 
 PUT    /api/admin/assistant/statistics/defaults/:source | gate: platform.settings.write | layers: - | keys: cyberbrain.stats.update @ platform
 GET    /api/admin/assistant/statistics/events/:eventID | gate: platform.settings.read | layers: - | keys: anyOf(cyberbrain.stats.read,events.read) @ platform
 PUT    /api/admin/assistant/statistics/events/:eventID | gate: platform.settings.write | layers: - | keys: anyOf(cyberbrain.stats.update,events.stats_source.update) @ platform
-GET    /api/admin/audit-log | gate: platform.audit.read | layers: - | keys: platform.audit.read @ platform
-GET    /api/admin/audit-log/export | gate: platform.audit.read | layers: - | keys: platform.audit.read @ platform
-GET    /api/admin/client-addresses | gate: platform.audit.read | layers: - | keys: platform.audit.read @ platform
+GET    /api/admin/audit-log | gate: platform.audit.read | layers: - | keys: platform.audit.read @ platform data(platform.addresses.read)
+GET    /api/admin/audit-log/export | gate: platform.audit.read | layers: - | keys: platform.audit.read @ platform data(platform.addresses.read)
+GET    /api/admin/client-addresses | gate: platform.audit.read | layers: - | keys: platform.addresses.read @ platform
 GET    /api/admin/dashboard | gate: self | layers: dashboard.requireAdminTier | keys: anyOf(events.list,infrastructure.read,exercises.elevations.read,platform.errors.read,analytics.read,users.list) @ platform data(events.list,infrastructure.read,exercises.elevations.read,platform.errors.read,analytics.read,users.list)
 GET    /api/admin/errors | gate: platform.errors.read | layers: - | keys: platform.errors.read @ platform
 GET    /api/admin/errors/:groupID | gate: platform.errors.read | layers: - | keys: platform.errors.read @ platform
@@ -447,8 +447,8 @@ PUT    /api/events/self/pseudonym | gate: self | layers: middleware.ResolveEvent
 GET    /api/events/self/public-info | gate: events.content.read(public) | layers: middleware.ResolveEventTenant.func,eventself.touchPresence | keys: - @ public(pages)
 POST   /api/events/self/render-grant | gate: self | layers: eventself.(*EventRenderHandler).noStore,eventself.(*EventRenderHandler).resolveGrantTenant | keys: event.read @ tenant
 GET    /api/events/self/team-fields | gate: self | layers: middleware.ResolveEventTenant.func,eventself.touchPresence | keys: self @ tenant
-GET    /api/exercises | gate: self | layers: - | keys: ?
-POST   /api/exercises | gate: self | layers: - | keys: ?
+GET    /api/exercises | gate: self | layers: - | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog
+POST   /api/exercises | gate: self | layers: - | keys: anyOf(exercises.create,event.exercises.create) @ catalog
 DELETE /api/exercises/:id | gate: self | layers: exercise.authorize.func | keys: anyOf(exercises.delete,event.exercises.delete,(author)) @ object(exercise)
 GET    /api/exercises/:id | gate: self | layers: exercise.authorize.func | keys: anyOf(exercises.read,event.exercises.read,event.tasks.read,(author)) @ object(exercise) data(exercises.flags.read,event.flags.read)
 PATCH  /api/exercises/:id | gate: self | layers: exercise.authorize.func | keys: anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)
@@ -489,60 +489,60 @@ GET    /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/:ind
 GET    /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/:index/try/:runID/events | gate: self | layers: - | keys: allOf(cyberbrain.runs.read) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)
 POST   /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/:index/try/:runID/stop | gate: self | layers: - | keys: allOf(cyberbrain.runs.start) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)
 POST   /api/exercises/:id/versions/:versionID/variants/:variantID/opponents/try | gate: self | layers: - | keys: allOf(cyberbrain.runs.start) + anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)
-GET    /api/exercises/access | gate: self | layers: - | keys: ?
-GET    /api/exercises/authors | gate: self | layers: - | keys: ?
+GET    /api/exercises/access | gate: self | layers: - | keys: (owner) @ object(rights)
+GET    /api/exercises/authors | gate: self | layers: - | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog
 PUT    /api/exercises/bulk/access | gate: exercises.write | layers: - | keys: exercises.audiences.update @ object(exercise)
 POST   /api/exercises/bulk/archive | gate: self | layers: - | keys: anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)
 POST   /api/exercises/bulk/unarchive | gate: self | layers: - | keys: anyOf(exercises.update,event.exercises.update,(author)) @ object(exercise)
-GET    /api/exercises/capabilities | gate: self | layers: exercise.requireAuthor | keys: ?
-GET    /api/exercises/deploys | gate: self | layers: - | keys: ?
-DELETE /api/exercises/deploys/:deployID | gate: self | layers: - | keys: ?
-GET    /api/exercises/deploys/:deployID | gate: self | layers: - | keys: ?
-POST   /api/exercises/deploys/:deployID/check | gate: self | layers: - | keys: ?
-POST   /api/exercises/deploys/:deployID/devices/:device/rescue | gate: self | layers: - | keys: ?
-POST   /api/exercises/deploys/:deployID/devices/:device/reset | gate: self | layers: - | keys: ?
-GET    /api/exercises/deploys/:deployID/dossier | gate: self | layers: - | keys: ?
-POST   /api/exercises/deploys/:deployID/extend | gate: self | layers: - | keys: ?
-POST   /api/exercises/deploys/:deployID/link | gate: self | layers: - | keys: ?
-POST   /api/exercises/deploys/:deployID/tasks/:taskID/run-checks | gate: self | layers: - | keys: ?
+GET    /api/exercises/capabilities | gate: self | layers: exercise.requireAuthor | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+GET    /api/exercises/deploys | gate: self | layers: - | keys: (owner) @ object(deploy)
+DELETE /api/exercises/deploys/:deployID | gate: self | layers: - | keys: (owner) @ object(deploy)
+GET    /api/exercises/deploys/:deployID | gate: self | layers: - | keys: (owner) @ object(deploy)
+POST   /api/exercises/deploys/:deployID/check | gate: self | layers: - | keys: (owner) @ object(deploy)
+POST   /api/exercises/deploys/:deployID/devices/:device/rescue | gate: self | layers: - | keys: (owner) @ object(deploy)
+POST   /api/exercises/deploys/:deployID/devices/:device/reset | gate: self | layers: - | keys: (owner) @ object(deploy)
+GET    /api/exercises/deploys/:deployID/dossier | gate: self | layers: - | keys: (owner) @ object(deploy) data(exercises.read,event.exercises.read)
+POST   /api/exercises/deploys/:deployID/extend | gate: self | layers: - | keys: (owner) @ object(deploy)
+POST   /api/exercises/deploys/:deployID/link | gate: self | layers: - | keys: (owner) @ object(deploy)
+POST   /api/exercises/deploys/:deployID/tasks/:taskID/run-checks | gate: self | layers: - | keys: (owner) @ object(deploy)
 GET    /api/exercises/elevations | gate: exercises.elevations.read | layers: - | keys: exercises.elevations.read @ platform
 GET    /api/exercises/elevations/:elevationID | gate: exercises.elevations.read | layers: - | keys: exercises.elevations.read @ platform
 POST   /api/exercises/elevations/:elevationID/approve | gate: exercises.elevations.write | layers: - | keys: exercises.elevations.update @ platform
 POST   /api/exercises/elevations/:elevationID/reject | gate: exercises.elevations.write | layers: - | keys: exercises.elevations.update @ platform
 GET    /api/exercises/elevations/pending-count | gate: exercises.elevations.read | layers: - | keys: exercises.elevations.read @ platform
 POST   /api/exercises/export | gate: self | layers: - | keys: anyOf(exercises.export,event.tasks.export) @ object(exercise) data(exercises.secrets.read,exercises.flags.read,event.flags.read)
-GET    /api/exercises/export/jobs/:jobID | gate: self | layers: - | keys: ?
-POST   /api/exercises/files | gate: self | layers: - | keys: ?
-GET    /api/exercises/files/:fileID | gate: self | layers: - | keys: ?
-GET    /api/exercises/files/:fileID/chunks/:index | gate: self | layers: - | keys: ?
-GET    /api/exercises/files/:fileID/meta | gate: self | layers: - | keys: ?
-GET    /api/exercises/flag-policy | gate: self | layers: exercise.requireAuthor | keys: ?
-POST   /api/exercises/import | gate: self | layers: download.LongOperation.func | keys: ?
-GET    /api/exercises/import/example | gate: self | layers: - | keys: ?
-GET    /api/exercises/import/example/document | gate: self | layers: - | keys: ?
-GET    /api/exercises/import/jobs | gate: self | layers: - | keys: ?
-DELETE /api/exercises/import/jobs/:jobID | gate: self | layers: - | keys: ?
-GET    /api/exercises/import/jobs/:jobID | gate: self | layers: - | keys: ?
-POST   /api/exercises/import/preview | gate: self | layers: download.LongOperation.func | keys: ?
-GET    /api/exercises/import/targets | gate: self | layers: - | keys: ?
-POST   /api/exercises/import/upload | gate: self | layers: download.LongOperation.func | keys: ?
-POST   /api/exercises/import/uploaded | gate: self | layers: download.LongOperation.func | keys: ?
-GET    /api/exercises/preferences/catalog-columns | gate: self | layers: - | keys: ?
-PUT    /api/exercises/preferences/catalog-columns | gate: self | layers: - | keys: ?
+GET    /api/exercises/export/jobs/:jobID | gate: self | layers: - | keys: (owner) @ object(job)
+POST   /api/exercises/files | gate: self | layers: - | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+GET    /api/exercises/files/:fileID | gate: self | layers: - | keys: anyOf(exercises.read,event.exercises.read,(owner)) @ object(file)
+GET    /api/exercises/files/:fileID/chunks/:index | gate: self | layers: - | keys: anyOf(exercises.read,event.exercises.read,(owner)) @ object(file)
+GET    /api/exercises/files/:fileID/meta | gate: self | layers: - | keys: anyOf(exercises.read,event.exercises.read,(owner)) @ object(file)
+GET    /api/exercises/flag-policy | gate: self | layers: exercise.requireAuthor | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+POST   /api/exercises/import | gate: self | layers: download.LongOperation.func | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog
+GET    /api/exercises/import/example | gate: self | layers: - | keys: anyOf(exercises.create,event.exercises.create) @ catalog
+GET    /api/exercises/import/example/document | gate: self | layers: - | keys: anyOf(exercises.create,event.exercises.create) @ catalog
+GET    /api/exercises/import/jobs | gate: self | layers: - | keys: (owner) @ object(job)
+DELETE /api/exercises/import/jobs/:jobID | gate: self | layers: - | keys: (owner) @ object(job)
+GET    /api/exercises/import/jobs/:jobID | gate: self | layers: - | keys: (owner) @ object(job)
+POST   /api/exercises/import/preview | gate: self | layers: download.LongOperation.func | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog
+GET    /api/exercises/import/targets | gate: self | layers: - | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog
+POST   /api/exercises/import/upload | gate: self | layers: download.LongOperation.func | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog
+POST   /api/exercises/import/uploaded | gate: self | layers: download.LongOperation.func | keys: anyOf(exercises.create,event.exercises.create,exercises.update,event.exercises.update) @ catalog
+GET    /api/exercises/preferences/catalog-columns | gate: self | layers: - | keys: (owner) @ object(preferences)
+PUT    /api/exercises/preferences/catalog-columns | gate: self | layers: - | keys: (owner) @ object(preferences)
 GET    /api/exercises/proposals | gate: exercises.read | layers: - | keys: exercises.publish @ platform
 POST   /api/exercises/proposals/:proposalID/approve | gate: exercises.publish | layers: - | keys: exercises.publish @ platform
 POST   /api/exercises/proposals/:proposalID/reject | gate: exercises.publish | layers: - | keys: exercises.publish @ platform
-GET    /api/exercises/tags | gate: self | layers: - | keys: ?
-GET    /api/exercises/test-labs/bookings | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: ?
-POST   /api/exercises/test-labs/bookings | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: ?
-DELETE /api/exercises/test-labs/bookings/:bookingID | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: ?
-GET    /api/exercises/test-labs/room | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: ?
-GET    /api/exercises/test-runs/lengths | gate: self | layers: exercise.requireAuthor | keys: ?
-POST   /api/exercises/uploads | gate: self | layers: - | keys: ?
-DELETE /api/exercises/uploads/:uploadID | gate: self | layers: - | keys: ?
-GET    /api/exercises/uploads/:uploadID | gate: self | layers: - | keys: ?
-PUT    /api/exercises/uploads/:uploadID/chunks/:index | gate: self | layers: middleware.RawBody | keys: ?
-POST   /api/exercises/uploads/:uploadID/complete | gate: self | layers: download.LongOperation.func | keys: ?
+GET    /api/exercises/tags | gate: self | layers: - | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog
+GET    /api/exercises/test-labs/bookings | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+POST   /api/exercises/test-labs/bookings | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: allOf(exercises.testlab.start) + anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+DELETE /api/exercises/test-labs/bookings/:bookingID | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+GET    /api/exercises/test-labs/room | gate: self | layers: resourceCalendar.requireTestLabAuthor | keys: allOf(exercises.testlab.start) + anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+GET    /api/exercises/test-runs/lengths | gate: self | layers: exercise.requireAuthor | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+POST   /api/exercises/uploads | gate: self | layers: - | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+DELETE /api/exercises/uploads/:uploadID | gate: self | layers: - | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+GET    /api/exercises/uploads/:uploadID | gate: self | layers: - | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+PUT    /api/exercises/uploads/:uploadID/chunks/:index | gate: self | layers: middleware.RawBody | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
+POST   /api/exercises/uploads/:uploadID/complete | gate: self | layers: download.LongOperation.func | keys: anyOf(exercises.create,exercises.update,event.exercises.create,event.exercises.update) @ catalog
 GET    /api/infrastructure/agents | gate: infrastructure.read | layers: - | keys: infrastructure.read @ platform
 POST   /api/infrastructure/agents | gate: infrastructure.write | layers: - | keys: infrastructure.update @ platform
 DELETE /api/infrastructure/agents/:agentID | gate: infrastructure.write | layers: - | keys: infrastructure.delete @ platform
@@ -599,7 +599,7 @@ POST   /api/mail/settings/providers/:providerId/test | gate: platform.settings.w
 PUT    /api/mail/settings/providers/order | gate: platform.settings.write | layers: - | keys: platform.settings.update @ platform
 POST   /api/mail/settings/providers/test | gate: platform.settings.write | layers: - | keys: platform.settings.update @ platform
 POST   /api/me/draft-key | gate: self | layers: auth.requireEditorOrigin,middleware.RateLimitPerUser.func | keys: self @ self
-GET    /api/notifications/banners | gate: banners.view(public) | layers: middleware.(*SiteResolver).ResolveSite.func | keys: ?
+GET    /api/notifications/banners | gate: banners.view(public) | layers: middleware.(*SiteResolver).ResolveSite.func | keys: banners.view @ public
 PATCH  /api/notifications/banners/:id/dismiss | gate: notifications.self | layers: - | keys: notifications.self @ self
 GET    /api/notifications/broadcasts | gate: notifications.broadcast | layers: - | keys: notifications.broadcast @ platform
 POST   /api/notifications/broadcasts | gate: notifications.broadcast | layers: - | keys: notifications.broadcast @ platform
@@ -616,7 +616,7 @@ GET    /api/notifications/inbox | gate: notifications.self | layers: middleware.
 PATCH  /api/notifications/inbox/:id/read | gate: notifications.self | layers: - | keys: notifications.self @ self
 POST   /api/notifications/inbox/:id/resolve | gate: notifications.self | layers: - | keys: notifications.self @ self
 PATCH  /api/notifications/inbox/read-all | gate: notifications.self | layers: middleware.(*SiteResolver).ResolveSite.func | keys: notifications.self @ self
-GET    /api/notifications/pulse | gate: banners.view(public) | layers: middleware.(*SiteResolver).ResolveSite.func | keys: ?
+GET    /api/notifications/pulse | gate: banners.view(public) | layers: middleware.(*SiteResolver).ResolveSite.func | keys: banners.view @ public
 GET    /api/notifications/settings/global | gate: notifications.settings.read | layers: - | keys: notifications.settings.read @ platform
 PUT    /api/notifications/settings/global | gate: notifications.settings.write | layers: - | keys: notifications.settings.update @ platform
 GET    /api/notifications/settings/user | gate: notifications.self | layers: - | keys: notifications.self @ self

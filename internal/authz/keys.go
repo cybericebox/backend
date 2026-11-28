@@ -45,7 +45,7 @@ func (s KeySpec) Grantable() bool { return s.Allows(ScopePlatform) || s.Allows(S
 // All is the wildcard of super_admin: every key at every scope (§4.4).
 const All Key = "*"
 
-// The 128 keys of Appendix A.2, in its order.
+// The 129 keys of Appendix A.2, in its order.
 const (
 	Self                         Key = "self"
 	NotificationsSelf            Key = "notifications.self"
@@ -65,6 +65,7 @@ const (
 	PlatformSettingsUpdate       Key = "platform.settings.update"
 	PlatformSettingsDelete       Key = "platform.settings.delete"
 	PlatformAuditRead            Key = "platform.audit.read"
+	PlatformAddressesRead        Key = "platform.addresses.read"
 	PlatformErrorsRead           Key = "platform.errors.read"
 	PlatformErrorsUpdate         Key = "platform.errors.update"
 	NotificationsTemplatesRead   Key = "notifications.templates.read"
@@ -205,6 +206,7 @@ var catalogue = []KeySpec{
 	{PlatformSettingsUpdate, "Change platform settings, mail providers, image registry, limits, preview defaults", platform, false, false, false},
 	{PlatformSettingsDelete, "Delete mail providers", platform, false, false, false},
 	{PlatformAuditRead, "Admin audit log and its export", platform, false, false, false},
+	{PlatformAddressesRead, "Client addresses (IP) the platform recorded: admin audit entries, sign-in attempts, lab clients. Platform only: never granted at an event, never part of an event role or scope (owner decision 2026-11-28, Q7)", platform, false, false, false},
 	{PlatformErrorsRead, "Error journal", platform, false, false, false},
 	{PlatformErrorsUpdate, "Error statuses and journal settings", platform, false, false, false},
 	{NotificationsTemplatesRead, "Platform templates, types, dispatches, stats, previews", platform, false, false, false},

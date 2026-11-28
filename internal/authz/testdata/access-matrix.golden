@@ -18,6 +18,7 @@ super_admin (platform) | platform.settings.read | platform | -
 super_admin (platform) | platform.settings.update | platform | -
 super_admin (platform) | platform.settings.delete | platform | -
 super_admin (platform) | platform.audit.read | platform | -
+super_admin (platform) | platform.addresses.read | platform | -
 super_admin (platform) | platform.errors.read | platform | -
 super_admin (platform) | platform.errors.update | platform | -
 super_admin (platform) | notifications.templates.read | platform | -
@@ -138,6 +139,7 @@ admin (platform) | access.grants.create | platform | 2F
 admin (platform) | access.grants.delete | platform | 2F
 admin (platform) | access.audit.read | platform | 2F
 admin (platform) | platform.audit.read | platform | -
+admin (platform) | platform.addresses.read | platform | -
 admin (platform) | events.list | platform | -
 admin (platform) | events.read | platform | -
 admin (platform) | events.create | platform | -

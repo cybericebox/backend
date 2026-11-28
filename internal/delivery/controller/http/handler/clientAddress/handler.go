@@ -33,9 +33,8 @@ type Handler struct {
 func New(useCase IUseCase, prot IProtection) *Handler { return &Handler{useCase, prot} }
 
 func (h *Handler) Init(r *gin.RouterGroup) {
-	// TODO(authz-p1b): declare platform.addresses.read (and its legacy permission) once it is on develop; until then the
-	// closest existing admin key, the audit read, gates it. Platform admins only: no event staff key reaches it.
-	read := h.prot.Route(authz.AnyOf(authz.SourcePlatform, authz.PlatformAuditRead), h.prot.RequirePermission(rbac.PermPlatformAuditRead))
+	// platform.addresses.read: admin and super_admin only; no event staff key reaches it. Its legacy gate is the audit read.
+	read := h.prot.Route(authz.AnyOf(authz.SourcePlatform, authz.PlatformAddressesRead), h.prot.RequirePermission(rbac.PermPlatformAuditRead))
 	r.GET("admin/client-addresses", read, h.list)
 }
 

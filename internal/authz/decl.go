@@ -32,13 +32,17 @@ const (
 	RelTeamMember  Relation = "team-member"
 	RelCaptain     Relation = "captain"
 	RelAuthor      Relation = "author"
+	// RelOwner: the object is the caller's own (their test deploy, import or export job, upload, file or saved
+	// preference). The route reads or changes the caller's own object, so no key admits it; the use case checks the
+	// owner. It stands only on an object scope.
+	RelOwner Relation = "owner"
 )
 
-var relations = []Relation{RelParticipant, RelTeamMember, RelCaptain, RelAuthor}
+var relations = []Relation{RelParticipant, RelTeamMember, RelCaptain, RelAuthor, RelOwner}
 
 // ScopeSource is where a route takes the scope of its check from. It is written as it reads in routes.golden:
-// "platform", "event(:id)", "own-team(:id)", "tenant", "object(exercise)", "self", "public", "public(pages)",
-// "service(render)" or "bearer(live-screen)".
+// "platform", "catalog", "event(:id)", "own-team(:id)", "tenant", "object(exercise)", "self", "public",
+// "public(pages)", "service(render)" or "bearer(live-screen)".
 type ScopeSource string
 
 const (
@@ -48,6 +52,11 @@ const (
 	SourceTenant ScopeSource = "tenant"
 	// SourceSelf: the caller's own data; only implicit keys.
 	SourceSelf ScopeSource = "self"
+	// SourceCatalog: the catalog at large, for a route that names no single task: a listing, the editor settings, an
+	// upload, an import (owner decision 2026-11-28, Q3). A platform key is checked at platform scope; an event key at
+	// the event the request names (the owner event of an import, a create) or, for a listing, at any event the caller
+	// holds it in. A listing admits authors through the author relation: the rows are the caller's own.
+	SourceCatalog ScopeSource = "catalog"
 )
 
 // SourceEventParam: the event named by the path parameter (":id", ":eventID").
@@ -123,7 +132,7 @@ func (s ScopeSource) Param() string {
 	return strings.TrimSuffix(rest, ")")
 }
 
-// Kind is the source without its argument: platform, event, tenant, object, self or public.
+// Kind is the source without its argument: platform, catalog, event, tenant, object, self or public.
 func (s ScopeSource) Kind() string {
 	kind, _, _ := strings.Cut(string(s), "(")
 	return kind
@@ -132,7 +141,7 @@ func (s ScopeSource) Kind() string {
 func (s ScopeSource) valid() bool {
 	str := string(s)
 	switch str {
-	case string(SourcePlatform), string(SourceTenant), string(SourceSelf), "public":
+	case string(SourcePlatform), string(SourceCatalog), string(SourceTenant), string(SourceSelf), "public":
 		return true
 	}
 	kind, rest, ok := strings.Cut(str, "(")
@@ -359,6 +368,9 @@ func (d Decl) Problems() []string {
 		if kind == "public" || kind == "self" || kind == "platform" || credential {
 			out = append(out, fmt.Sprintf("relation %q needs an object or an event, not %s", d.Relation, d.Scope))
 		}
+		if d.Relation == RelOwner && kind != "object" {
+			out = append(out, fmt.Sprintf("relation %q stands on an object scope, not %s", d.Relation, d.Scope))
+		}
 	}
 	seen := map[Key]bool{}
 	for _, k := range append(slices.Clone(d.AllOf), d.AnyOf...) {
@@ -382,6 +394,9 @@ func sourceAllows(kind string, spec KeySpec) bool {
 	switch kind {
 	case "platform":
 		return spec.Allows(ScopePlatform) || spec.Allows(ScopeEvent) && spec.PlatformGrantable
+	case "catalog":
+		// A platform grant holds at platform; an event key is held at the event the request names (or any event).
+		return spec.Allows(ScopePlatform) || spec.Allows(ScopeEvent)
 	case "event", "own-team", "tenant", "object":
 		// A platform grant holds in every event, so platform keys check at an event too.
 		return spec.Allows(ScopeEvent) || spec.Allows(ScopePlatform) || spec.Allows(ScopeImplicit)
