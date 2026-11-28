@@ -222,3 +222,35 @@ func TestAccessGrants_EventManagersAreMirrored(t *testing.T) {
 		t.Fatal("the journal outlives the event")
 	}
 }
+
+// Two role 0 managers added at the same moment: the mirror is serialised per event, so both inserts succeed, one
+// becomes event_owner and the other event_moderator (never a unique violation, never two owners).
+func TestAccessGrants_ConcurrentOwnerInsertsAreSerialised(t *testing.T) {
+	db := testhelpers.SetupTestDB(t)
+	for round := 0; round < 10; round++ {
+		event := mustSeedEventForParticipants(t, db, "access-race-"+uuid.Must(uuid.NewV7()).String()[:8])
+		a := mustSeedUser(t, db, "access-race-a-"+uuid.Must(uuid.NewV7()).String()[:8]+"@test.test")
+		b := mustSeedUser(t, db, "access-race-b-"+uuid.Must(uuid.NewV7()).String()[:8]+"@test.test")
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		for _, user := range []uuid.UUID{a, b} {
+			go func() {
+				<-start
+				_, err := db.Pool.Exec(context.Background(), `INSERT INTO event_managers (event_id, user_id, role, created_at) VALUES ($1, $2, 0, now())`, event, user)
+				errs <- err
+			}()
+		}
+		close(start)
+		for i := 0; i < 2; i++ {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: a concurrent owner insert failed: %v", round, err)
+			}
+		}
+		if n := agScalar(t, db, `SELECT count(*) FROM event_access_grants WHERE event_id = $1 AND role_key = 'event_owner'`, event); n != 1 {
+			t.Fatalf("round %d: %d owner grants, want 1", round, n)
+		}
+		if n := agScalar(t, db, `SELECT count(*) FROM event_access_grants WHERE event_id = $1 AND role_key = 'event_moderator'`, event); n != 1 {
+			t.Fatalf("round %d: %d moderator grants, want 1", round, n)
+		}
+	}
+}
