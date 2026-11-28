@@ -23,6 +23,7 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/repository/eventLabObservationRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/infrastructureAgentRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/keyRotationRepo"
+	"github.com/cybericebox/backend/internal/delivery/repository/labActivityRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/labCheckRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/labPlacementRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/labTrafficRepo"
@@ -255,6 +256,8 @@ func Run(cfg *config.Config) {
 			})
 			// The results of the checks of the labs (contract 1.5) are recorded per lab; the task state is read from them.
 			runner = runner.WithChecksSink(labMonitoring.NewChecksRecorder(labCheckRepo.New(repo.Pool()), time.Now))
+			// The public address a participant's VPN peer comes from: kept for the person and the platform admin only.
+			runner = runner.WithAddressesSink(labMonitoring.NewAddressesRecorder(labActivityRepo.New(repo), time.Now))
 			runner = runner.WithLinkSink(agentLink{journal: ucs.Journal, id: member.ID, name: member.Name})
 			// The agent's reservations: their phase, the ending notice and the usage drive the calendar's parts.
 			runner = runner.WithReservationsSink(func(ctx context.Context, snapshot bool, reservations []*labpb.Reservation, deleted []string) error {

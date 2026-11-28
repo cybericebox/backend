@@ -20,6 +20,9 @@ type DataExport struct {
 	SignInAttempts []ExportSignInAttempt
 	// AdminActionAddresses are the addresses of the person's administrative actions of the last 90 days.
 	AdminActionAddresses []ExportAdminActionAddress
+	// LabClientAddresses are the public addresses the person was seen from on a laboratory entry (web, console, VPN) in
+	// the last 90 days, with the event and the team they were in.
+	LabClientAddresses   []ExportLabClientAddress
 	Participations       []ExportParticipation
 	EventStaffRoles      []ExportEventRole
 	FlagSubmissions      []ExportFlagSubmission
@@ -108,6 +111,16 @@ type ExportAdminActionAddress struct {
 	Route     string
 	IP        string
 	CreatedAt time.Time
+}
+
+type ExportLabClientAddress struct {
+	Surface     string
+	Address     string
+	EventID     *uuid.UUID `json:",omitempty"`
+	EventName   string     `json:",omitempty"`
+	TeamName    string     `json:",omitempty"`
+	FirstSeenAt time.Time
+	LastSeenAt  time.Time
 }
 
 type ExportFormAnswer struct {

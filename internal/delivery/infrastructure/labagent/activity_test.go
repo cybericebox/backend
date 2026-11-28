@@ -117,3 +117,25 @@ func TestTheFleetSaysWhetherTheAgentKeepsActivityReports(t *testing.T) {
 		})
 	}
 }
+
+func TestAClientAddressFactIsConverted(t *testing.T) {
+	a := &activityAgent{res: &labpb.GetLabGroupActivityResponse{Events: []*labpb.ActivityEvent{
+		{AtMs: 5, Fact: &labpb.ActivityEvent_ClientAddress{ClientAddress: &labpb.ClientAddress{Client: "p-1", ClientAddress: "203.0.113.7", Surface: "console", SessionId: "s1", FirstSeenMs: 10, LastSeenMs: 20}}},
+	}}}
+	page, err := activityClient(a).GroupActivity(context.Background(), "g-1", "", 10)
+	require.NoError(t, err)
+	require.Len(t, page.Events, 1)
+	assert.Equal(t, &infraModel.ClientAddress{Client: "p-1", Address: "203.0.113.7", Surface: "console", SessionID: "s1", FirstSeenMs: 10, LastSeenMs: 20}, page.Events[0].Address)
+}
+
+func TestTheStatisticsPullNeverAsksForAddressesAndTheAddressPullAsksOnlyForThem(t *testing.T) {
+	a := &activityAgent{res: &labpb.GetLabGroupActivityResponse{}}
+	_, err := activityClient(a).GroupActivity(context.Background(), "g-1", "", 10)
+	require.NoError(t, err)
+	assert.NotContains(t, a.got.GetKinds(), labpb.ActivityKind_ACTIVITY_KIND_CLIENT_ADDRESS)
+	assert.Len(t, a.got.GetKinds(), 3)
+	_, err = activityClient(a).GroupClientAddresses(context.Background(), "g-1", "c", 10)
+	require.NoError(t, err)
+	assert.Equal(t, []labpb.ActivityKind{labpb.ActivityKind_ACTIVITY_KIND_CLIENT_ADDRESS}, a.got.GetKinds())
+	assert.Equal(t, "c", a.got.GetCursor())
+}

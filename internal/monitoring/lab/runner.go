@@ -62,6 +62,8 @@ type Runner struct {
 	throttle *ThrottleWatcher
 	// checks hears the labs of every message: the results of their laboratory checks (contract 1.5).
 	checks ChecksSink
+	// addresses hears the clients of every message: the public address of a VPN peer (personal data).
+	addresses AddressesSink
 	// link hears whether the stream to the agent works (the error journal's agent-offline check).
 	link LinkSink
 	// position is the last message processed: where a reconnect resumes. It lives in memory for the
@@ -109,6 +111,13 @@ const reservationKind = "Reservation"
 // WithChecksSink hands the labs of every message to sink, which records the results of their checks.
 func (r *Runner) WithChecksSink(sink ChecksSink) *Runner {
 	r.checks = sink
+	return r
+}
+
+// WithAddressesSink hands the clients of every message to sink, which keeps the public address of their VPN peers. Without a sink
+// the addresses are dropped all the same: they are never stored in the monitoring payload.
+func (r *Runner) WithAddressesSink(sink AddressesSink) *Runner {
+	r.addresses = sink
 	return r
 }
 
@@ -269,6 +278,13 @@ func (r *Runner) persist(ctx context.Context, update *labpb.MonitoringUpdate) er
 			log.Error().Err(err).Msg("Failed to record the lab check results")
 		}
 	}
+	if r.addresses != nil && len(update.GetClients()) > 0 {
+		if err := r.addresses(ctx, update.GetClients(), time.UnixMilli(update.GetObservedAtUnixMs()).UTC()); err != nil {
+			// The peer's address comes again with a later message while it stays online.
+			log.Error().Err(err).Msg("Failed to record the lab client addresses")
+		}
+	}
+	dropEndpoints(update.GetClients())
 	if features := update.GetFeatures(); features != nil && r.features != nil {
 		if sinkErr := r.features(ctx, features, time.UnixMilli(update.GetObservedAtUnixMs()).UTC()); sinkErr != nil {
 			log.Error().Err(sinkErr).Msg("Failed to record the agent features")

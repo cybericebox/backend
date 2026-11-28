@@ -214,6 +214,77 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/client-addresses": {
+            "get": {
+                "description": "Personal data, kept 90 days. Platform admins only; the person reads the same in the data export.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Client addresses kept for one person (lab web, console, VPN and sign-in attempts), newest first",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the person",
+                        "name": "userID",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "web, console, vpn or sign-in (empty: everything)",
+                        "name": "surface",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "seen not before (RFC3339)",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "seen not after (RFC3339)",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "at most this many rows of each list, 1-500 (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/clientAddress.listResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/dashboard": {
             "get": {
                 "description": "One answer with the blocks the caller may see: Attention (what needs the admin, with where to fix it), CurrentAndUpcoming (running events and those starting within 7 days), Trends7d (sign-ups, active users, solves) and Infrastructure (cluster CPU and memory, active stands). A block without the permission is null.",
@@ -31024,6 +31095,66 @@ const docTemplate = `{
                 }
             }
         },
+        "clientAddress.labAddressItem": {
+            "type": "object",
+            "properties": {
+                "Address": {
+                    "type": "string"
+                },
+                "EventID": {
+                    "type": "string"
+                },
+                "EventName": {
+                    "type": "string"
+                },
+                "FirstSeenAt": {
+                    "type": "string"
+                },
+                "LastSeenAt": {
+                    "type": "string"
+                },
+                "Surface": {
+                    "type": "string"
+                },
+                "TeamName": {
+                    "type": "string"
+                }
+            }
+        },
+        "clientAddress.listResponse": {
+            "type": "object",
+            "properties": {
+                "LabAddresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/clientAddress.labAddressItem"
+                    }
+                },
+                "SignInAttempts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/clientAddress.signInItem"
+                    }
+                }
+            }
+        },
+        "clientAddress.signInItem": {
+            "type": "object",
+            "properties": {
+                "CreatedAt": {
+                    "type": "string"
+                },
+                "IP": {
+                    "type": "string"
+                },
+                "Method": {
+                    "type": "string"
+                },
+                "Outcome": {
+                    "type": "string"
+                }
+            }
+        },
         "dashboard.attentionItemResponse": {
             "type": "object",
             "properties": {
@@ -51328,6 +51459,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/userModel.ExportInboxItem"
                     }
                 },
+                "labClientAddresses": {
+                    "description": "LabClientAddresses are the public addresses the person was seen from on a laboratory entry (web, console, VPN) in\nthe last 90 days, with the event and the team they were in.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/userModel.ExportLabClientAddress"
+                    }
+                },
                 "notificationSettings": {
                     "type": "array",
                     "items": {
@@ -51486,6 +51624,32 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "userModel.ExportLabClientAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "eventID": {
+                    "type": "string"
+                },
+                "eventName": {
+                    "type": "string"
+                },
+                "firstSeenAt": {
+                    "type": "string"
+                },
+                "lastSeenAt": {
+                    "type": "string"
+                },
+                "surface": {
+                    "type": "string"
+                },
+                "teamName": {
                     "type": "string"
                 }
             }

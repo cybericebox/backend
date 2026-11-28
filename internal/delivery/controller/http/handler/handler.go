@@ -10,6 +10,7 @@ import (
 	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/config"
 	adminAuditHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/adminAudit"
+	clientAddressHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/clientAddress"
 	assistantHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/assistant"
 	authHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/auth"
 	dashboardHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/dashboard"
@@ -56,6 +57,7 @@ type (
 		infrastructureHandler.IUseCase
 		resourceCalendarHandler.IUseCase
 		adminAuditHandler.IUseCase
+		clientAddressHandler.IUseCase
 		dashboardHandler.IUseCase
 		errorJournalHandler.IUseCase
 		mailHandler.IUseCase
@@ -101,6 +103,7 @@ func (h *Handler) Init(router *gin.Engine) {
 		platformSettings.NewSettingAPIHandler(h.useCase, h.prot).Init(baseAPI)
 		imageRegistryHandler.New(h.useCase, h.prot).Init(baseAPI)
 		adminAuditHandler.New(h.useCase, h.prot).Init(baseAPI)
+		clientAddressHandler.New(h.useCase, h.prot).Init(baseAPI)
 		dashboardHandler.New(h.useCase, h.prot).Init(baseAPI)
 		errorJournalHandler.New(h.useCase, h.prot).Init(baseAPI)
 
