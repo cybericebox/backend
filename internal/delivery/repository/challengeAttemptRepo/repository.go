@@ -188,7 +188,7 @@ func (r *Repository) RecordPracticeSolve(ctx context.Context, teamChallengeID uu
 }
 
 func (r *Repository) Create(ctx context.Context, value challengeAttempt.Attempt) (challengeAttempt.Attempt, error) {
-	row, err := r.q.CreateChallengeAttempt(ctx, postgres.CreateChallengeAttemptParams{ID: value.ID, EventID: value.EventID, EventTeamID: value.EventTeamID, TeamChallengeID: value.TeamChallengeID, UserID: value.UserID, Answer: value.Answer, Correct: value.Correct, ReceivedAt: value.ReceivedAt, CreatedAt: value.CreatedAt, Practice: value.Practice})
+	row, err := r.q.CreateChallengeAttempt(ctx, postgres.CreateChallengeAttemptParams{ID: value.ID, EventID: value.EventID, EventTeamID: value.EventTeamID, TeamChallengeID: value.TeamChallengeID, UserID: value.UserID, Answer: value.Answer, Correct: value.Correct, ReceivedAt: value.ReceivedAt, CreatedAt: value.CreatedAt, Practice: value.Practice, Ip: pgtype.Text{String: value.IP, Valid: value.IP != ""}})
 	if err != nil {
 		return challengeAttempt.Attempt{}, err
 	}
@@ -331,7 +331,7 @@ func optionalTime(value *time.Time) pgtype.Timestamptz {
 }
 
 func ToDomain(row postgres.ChallengeAttempt) challengeAttempt.Attempt {
-	return challengeAttempt.Attempt{ID: row.ID, EventID: row.EventID, EventTeamID: row.EventTeamID, TeamChallengeID: row.TeamChallengeID, UserID: row.UserID, Answer: row.Answer, Correct: row.Correct, ReceivedAt: row.ReceivedAt, CreatedAt: row.CreatedAt, Practice: row.Practice}
+	return challengeAttempt.Attempt{ID: row.ID, EventID: row.EventID, EventTeamID: row.EventTeamID, TeamChallengeID: row.TeamChallengeID, UserID: row.UserID, Answer: row.Answer, Correct: row.Correct, ReceivedAt: row.ReceivedAt, CreatedAt: row.CreatedAt, Practice: row.Practice, IP: row.Ip.String}
 }
 
 type Identity struct{ TeamID, ChallengeID uuid.UUID }

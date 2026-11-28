@@ -30,6 +30,9 @@ const (
 	// rollups (VPN sessions, lab usage) have consumed it. Fixed, not policy:
 	// the rollups keep what the analytics needs.
 	RolledUpLabTelemetry = day
+	// ClientAddresses is how long a client address is kept on a sign-in attempt, a flag attempt and an admin audit
+	// entry; then the address is erased (the sign-in attempt row goes). Fixed, not policy.
+	ClientAddresses = 90 * day
 )
 
 type (
@@ -103,6 +106,8 @@ type (
 		// AnalyticsEventsEndedBefore: analytics logs of events that ended
 		// before it are removed.
 		AnalyticsEventsEndedBefore time.Time
+		// ClientAddressesBefore: client addresses recorded before it are erased.
+		ClientAddressesBefore time.Time
 	}
 )
 
@@ -162,6 +167,7 @@ func (p Policy) Cutoffs(now time.Time) Cutoffs {
 		UnusedAnswerFilesCreatedBefore: now.Add(-p.UnusedAnswerFile),
 		SignalsCreatedBefore:           now.Add(-p.SignalHistory),
 		AnalyticsEventsEndedBefore:     now.Add(-p.EventAnalyticsAfterEnd),
+		ClientAddressesBefore:          now.Add(-ClientAddresses),
 	}
 }
 

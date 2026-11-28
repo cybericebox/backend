@@ -30,6 +30,8 @@ func (u *AuthUseCase) SignIn(
 	meta authModel.SessionMetadata,
 ) (sessionCookie, safeRedirect string, err error) {
 	safeRedirect = u.resolveRedirect(redirect)
+	setAttemptUser, attemptDone := u.trackSignIn(attemptMethodPassword, meta)
+	defer func() { attemptDone(err) }()
 
 	account := normalizeEmail(emailAddr)
 	// Throttled BEFORE any lookup or hashing: a locked address costs the server
@@ -49,6 +51,10 @@ func (u *AuthUseCase) SignIn(
 	user, dbErr := u.users.GetByEmail(ctx, account)
 	if dbErr != nil && !repositoryTools.IsObjectNotFoundError(dbErr) {
 		return "", "", model.ErrPlatform.WithError(dbErr).WithMessage("Failed to get user by email").Err()
+	}
+
+	if dbErr == nil {
+		setAttemptUser(user.ID)
 	}
 
 	// timing-safe: always run bcrypt even when the user is absent or has no hash.

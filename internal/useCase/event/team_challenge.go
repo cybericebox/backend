@@ -22,6 +22,7 @@ import (
 	repositoryTools "github.com/cybericebox/backend/internal/delivery/repository/tools"
 	"github.com/cybericebox/backend/internal/model"
 	challengeAttempt "github.com/cybericebox/backend/internal/model/challengeAttempt"
+	"github.com/cybericebox/backend/internal/model/clientip"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	eventChallengeModel "github.com/cybericebox/backend/internal/model/eventChallenge"
 	eventExerciseModel "github.com/cybericebox/backend/internal/model/eventExercise"
@@ -224,6 +225,7 @@ func (u *EventUseCase) submitChallenge(ctx context.Context, eventID, userID, cha
 		return SubmitChallengeResult{}, err
 	}
 	a.Practice = practice
+	a.IP = clientip.Public(in.ClientIP)
 	if _, err = challengeAttemptRepo.New(txRepo).Create(txCtx, a); err != nil {
 		return SubmitChallengeResult{}, model.ErrPlatform.WithError(err).WithMessage("Failed to create challenge attempt").Err()
 	}

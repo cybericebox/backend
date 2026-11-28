@@ -27,6 +27,9 @@ type (
 	// Store is the retention statement port (satisfied by *retentionRepo.Repository).
 	Store interface {
 		PurgeExpiredSessions(ctx context.Context, expiredBefore time.Time, batchSize int32) (int64, error)
+		EraseAdminAuditAddresses(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error)
+		EraseChallengeAttemptAddresses(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error)
+		PurgeSignInAttempts(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error)
 		PurgeEventLabObservations(ctx context.Context, observedBefore time.Time, batchSize int32) (int64, error)
 		PurgeRolledUpEventLabObservations(ctx context.Context, receivedBefore time.Time, batchSize int32) (int64, error)
 		LabTelemetryErasures(ctx context.Context, after retentionRepo.LabTelemetryErasure, batchSize int32) ([]retentionRepo.LabTelemetryErasure, error)
@@ -136,6 +139,16 @@ func (u *RetentionUseCase) EnforceDataRetention(ctx context.Context) error {
 	sessions := step(func(ctx context.Context) (int64, error) {
 		return u.store.PurgeExpiredSessions(ctx, cut.SessionsExpiredBefore, batch)
 	})
+	// Client addresses: the sign-in log goes, attempts and journal entries keep their rows without the address.
+	signInAttempts := step(func(ctx context.Context) (int64, error) {
+		return u.store.PurgeSignInAttempts(ctx, cut.ClientAddressesBefore, batch)
+	})
+	attemptAddresses := step(func(ctx context.Context) (int64, error) {
+		return u.store.EraseChallengeAttemptAddresses(ctx, cut.ClientAddressesBefore, batch)
+	})
+	auditAddresses := step(func(ctx context.Context) (int64, error) {
+		return u.store.EraseAdminAuditAddresses(ctx, cut.ClientAddressesBefore, batch)
+	})
 	labObservations := step(func(ctx context.Context) (int64, error) {
 		// The raw rows hold clients and IPs: the participants period.
 		return u.store.PurgeEventLabObservations(ctx, cut.LabParticipantsBefore, batch)
@@ -205,6 +218,9 @@ func (u *RetentionUseCase) EnforceDataRetention(ctx context.Context) error {
 	err = errors.Join(errs...)
 	log.Info().Err(err).
 		Int64("sessions", sessions).
+		Int64("sign_in_attempts", signInAttempts).
+		Int64("attempt_addresses_erased", attemptAddresses).
+		Int64("audit_addresses_erased", auditAddresses).
 		Int64("lab_observations", labObservations).
 		Int64("lab_observations_rolled_up", rolledUpObservations).
 		Int64("lab_telemetry", labTelemetry).

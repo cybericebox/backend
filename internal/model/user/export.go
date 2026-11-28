@@ -14,8 +14,12 @@ type DataExport struct {
 	ExportedAt time.Time `json:"ExportedAt"`
 	Profile    ExportProfile
 	// SignInMethods lists how the person can sign in: the kind, the name they gave it, and dates.
-	SignInMethods        []ExportSignInMethod
-	Sessions             []ExportSession
+	SignInMethods []ExportSignInMethod
+	Sessions      []ExportSession
+	// SignInAttempts are the person's sign-in attempts of the last 90 days with the address they came from.
+	SignInAttempts []ExportSignInAttempt
+	// AdminActionAddresses are the addresses of the person's administrative actions of the last 90 days.
+	AdminActionAddresses []ExportAdminActionAddress
 	Participations       []ExportParticipation
 	EventStaffRoles      []ExportEventRole
 	FlagSubmissions      []ExportFlagSubmission
@@ -89,6 +93,21 @@ type ExportFlagSubmission struct {
 	Correct       bool
 	Practice      bool
 	ReceivedAt    time.Time
+	IP            string `json:",omitempty"`
+}
+
+type ExportSignInAttempt struct {
+	Method    string
+	Outcome   string
+	IP        string `json:",omitempty"`
+	CreatedAt time.Time
+}
+
+type ExportAdminActionAddress struct {
+	Method    string
+	Route     string
+	IP        string
+	CreatedAt time.Time
 }
 
 type ExportFormAnswer struct {

@@ -62,20 +62,21 @@ func (q *Queries) CountAdminAuditLog(ctx context.Context, arg CountAdminAuditLog
 }
 
 const createAdminAuditLog = `-- name: CreateAdminAuditLog :exec
-INSERT INTO admin_audit_log (id, actor_id, permission, method, route, response_status, created_at, target, changes)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO admin_audit_log (id, actor_id, permission, method, route, response_status, created_at, target, changes, ip)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type CreateAdminAuditLogParams struct {
-	ID             uuid.UUID `json:"id"`
-	ActorID        uuid.UUID `json:"actor_id"`
-	Permission     string    `json:"permission"`
-	Method         string    `json:"method"`
-	Route          string    `json:"route"`
-	ResponseStatus int32     `json:"response_status"`
-	CreatedAt      time.Time `json:"created_at"`
-	Target         string    `json:"target"`
-	Changes        []byte    `json:"changes"`
+	ID             uuid.UUID   `json:"id"`
+	ActorID        uuid.UUID   `json:"actor_id"`
+	Permission     string      `json:"permission"`
+	Method         string      `json:"method"`
+	Route          string      `json:"route"`
+	ResponseStatus int32       `json:"response_status"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Target         string      `json:"target"`
+	Changes        []byte      `json:"changes"`
+	Ip             pgtype.Text `json:"ip"`
 }
 
 func (q *Queries) CreateAdminAuditLog(ctx context.Context, arg CreateAdminAuditLogParams) error {
@@ -89,12 +90,13 @@ func (q *Queries) CreateAdminAuditLog(ctx context.Context, arg CreateAdminAuditL
 		arg.CreatedAt,
 		arg.Target,
 		arg.Changes,
+		arg.Ip,
 	)
 	return err
 }
 
 const listAdminAuditLog = `-- name: ListAdminAuditLog :many
-SELECT id, actor_id, permission, method, route, response_status, created_at, target, changes
+SELECT id, actor_id, permission, method, route, response_status, created_at, target, changes, ip
 FROM admin_audit_log
 WHERE ($1::uuid IS NULL OR actor_id = $1::uuid)
   AND ($2::text IS NULL OR permission = $2::text)
@@ -168,6 +170,7 @@ func (q *Queries) ListAdminAuditLog(ctx context.Context, arg ListAdminAuditLogPa
 			&i.CreatedAt,
 			&i.Target,
 			&i.Changes,
+			&i.Ip,
 		); err != nil {
 			return nil, err
 		}

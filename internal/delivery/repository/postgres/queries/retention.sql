@@ -317,6 +317,13 @@ WITH batch AS (
     DELETE FROM temporal_codes WHERE data ->> 'UserID' IN (SELECT id::text FROM batch)
 ), presence AS (
     DELETE FROM event_participant_presence WHERE user_id IN (SELECT id FROM batch)
+), sign_in_attempts_gone AS (
+    -- The client addresses of the person: the sign-in log goes, the attempts and journal entries keep their rows.
+    DELETE FROM sign_in_attempts WHERE user_id IN (SELECT id FROM batch)
+), attempt_addresses AS (
+    UPDATE challenge_attempts SET ip = NULL WHERE user_id IN (SELECT id FROM batch) AND ip IS NOT NULL
+), audit_addresses AS (
+    UPDATE admin_audit_log SET ip = NULL WHERE actor_id IN (SELECT id FROM batch) AND ip IS NOT NULL
 )
 UPDATE users
 SET personal_data_purged_at = sqlc.arg(purged_at)::timestamptz,

@@ -19,6 +19,9 @@ import (
 
 type Queries interface {
 	PurgeExpiredSessions(context.Context, postgres.PurgeExpiredSessionsParams) (int64, error)
+	EraseAdminAuditAddresses(context.Context, postgres.EraseAdminAuditAddressesParams) (int64, error)
+	EraseChallengeAttemptAddresses(context.Context, postgres.EraseChallengeAttemptAddressesParams) (int64, error)
+	PurgeSignInAttempts(context.Context, postgres.PurgeSignInAttemptsParams) (int64, error)
 	PurgeEventLabObservations(context.Context, postgres.PurgeEventLabObservationsParams) (int64, error)
 	PurgeRolledUpEventLabObservations(context.Context, postgres.PurgeRolledUpEventLabObservationsParams) (int64, error)
 	PurgePlatformLabCapacityObservations(context.Context, postgres.PurgePlatformLabCapacityObservationsParams) (int64, error)
@@ -70,6 +73,21 @@ func New(q Queries) *Repository { return &Repository{q: q} }
 
 func (r *Repository) PurgeExpiredSessions(ctx context.Context, expiredBefore time.Time, batchSize int32) (int64, error) {
 	return r.q.PurgeExpiredSessions(ctx, postgres.PurgeExpiredSessionsParams{ExpiredBefore: expiredBefore, BatchSize: batchSize})
+}
+
+// EraseAdminAuditAddresses clears the client address of admin journal entries made before createdBefore.
+func (r *Repository) EraseAdminAuditAddresses(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error) {
+	return r.q.EraseAdminAuditAddresses(ctx, postgres.EraseAdminAuditAddressesParams{CreatedBefore: createdBefore, BatchSize: batchSize})
+}
+
+// EraseChallengeAttemptAddresses clears the client address of flag attempts made before createdBefore.
+func (r *Repository) EraseChallengeAttemptAddresses(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error) {
+	return r.q.EraseChallengeAttemptAddresses(ctx, postgres.EraseChallengeAttemptAddressesParams{CreatedBefore: createdBefore, BatchSize: batchSize})
+}
+
+// PurgeSignInAttempts deletes the sign-in attempts made before createdBefore.
+func (r *Repository) PurgeSignInAttempts(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error) {
+	return r.q.PurgeSignInAttempts(ctx, postgres.PurgeSignInAttemptsParams{CreatedBefore: createdBefore, BatchSize: batchSize})
 }
 
 func (r *Repository) PurgeEventLabObservations(ctx context.Context, observedBefore time.Time, batchSize int32) (int64, error) {

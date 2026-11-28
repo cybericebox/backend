@@ -517,6 +517,8 @@ func NewUseCase(deps Dependencies) *UseCase {
 			Sessions: deps.Sessions,
 
 			SetupTokens: setupTokens,
+			// The sign-in attempt log never delays a sign-in.
+			AttemptLog: func(write func()) { go write() },
 		},
 	)
 	authUC.SetDeliveryQueue(deps.EnqueuerFactory.NewEnqueuer(), deps.PlatformCipher, postgres.NewUnitOfWorker[authUseCase.IRepository](deps.Repo.UoWFactory()))

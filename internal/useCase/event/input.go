@@ -341,6 +341,8 @@ type SubmitChallengeInput struct {
 	Answer         string
 	IdempotencyKey uuid.UUID
 	ReceivedAt     time.Time
+	// ClientIP is the client's public address (clientip.Public) or ""; kept on the attempt, never shown to staff.
+	ClientIP string
 }
 
 // UpdateLabPolicyInput preserves omitted nested settings. Null clears the active limit.

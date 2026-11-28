@@ -134,6 +134,7 @@ func TestSignIn_CookieIsATicketWithTheSessionAndTheAbsoluteCap(t *testing.T) {
 	uid := uuid.Must(uuid.NewV7())
 	repo.EXPECT().GetUserByEmail(gomock.Any(), "a@b.test").Return(postgres.User{ID: uid, Role: "user", HashedPassword: pgtype.Text{String: hashed, Valid: true}}, nil)
 	var sessionID uuid.UUID
+	repo.EXPECT().CreateSignInAttempt(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	repo.EXPECT().CreateSession(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p postgres.CreateSessionParams) (postgres.Session, error) {
 		sessionID = p.ID
 		return postgres.Session{ID: p.ID, UserID: uid, CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}, nil

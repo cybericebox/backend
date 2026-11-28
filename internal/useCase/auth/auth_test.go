@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,6 +49,15 @@ func testSessions(t *testing.T) *session.Runtime {
 	return rt
 }
 
+// signInAttempts holds, per test, the sign-in attempts the use case logged.
+var signInAttempts sync.Map
+
+func signInAttemptsOf(t *testing.T) []postgres.CreateSignInAttemptParams {
+	v, _ := signInAttempts.Load(t)
+	out, _ := v.([]postgres.CreateSignInAttemptParams)
+	return out
+}
+
 func newUC(t *testing.T) (*auth.AuthUseCase, *postgresMocks.MockQuerier, *password.Client) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
@@ -56,6 +66,11 @@ func newUC(t *testing.T) (*auth.AuthUseCase, *postgresMocks.MockQuerier, *passwo
 	tk := token.MustNew(token.Config{
 		TokenSignature: "test-signing-key-that-is-long-enough",
 	})
+	repo.EXPECT().CreateSignInAttempt(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, arg postgres.CreateSignInAttemptParams) error {
+			signInAttempts.Store(t, append(signInAttemptsOf(t), arg))
+			return nil
+		}).AnyTimes()
 	uc := auth.NewAuthUseCase(auth.Dependencies{
 		Repo:     repo,
 		Token:    tk,
@@ -103,6 +118,53 @@ func TestSignIn_WrongPassword(t *testing.T) {
 	if !errors.Is(err, authModel.ErrAuthInvalidUserCredentials.Err()) {
 		t.Fatalf("want ErrAuthInvalidUserCredentials, got %v", err)
 	}
+}
+
+func TestSignIn_LogsEveryAttemptWithTheClientAddress(t *testing.T) {
+	uc, repo, pw := newUC(t)
+	hashed, _ := pw.Hash("Secret!1")
+	uid := uuid.Must(uuid.NewV7())
+	repo.EXPECT().GetUserByEmail(gomock.Any(), "a@b.test").Return(postgres.User{
+		ID: uid, HashedPassword: pgtype.Text{String: hashed, Valid: true},
+	}, nil).Times(1)
+	repo.EXPECT().GetUserByEmail(gomock.Any(), "missing@b.test").Return(postgres.User{}, pgx.ErrNoRows)
+
+	meta := authModel.SessionMetadata{IP: "203.0.113.7"}
+	_, _, _ = uc.SignIn(context.Background(), "a@b.test", "wrong", "", meta)
+	_, _, _ = uc.SignIn(context.Background(), "missing@b.test", "whatever", "", authModel.SessionMetadata{IP: "10.0.0.1"})
+
+	got := signInAttemptsOf(t)
+	if len(got) != 2 {
+		t.Fatalf("logged %d attempts, want 2", len(got))
+	}
+	if got[0].Outcome != "invalid" || got[0].Method != "password" || got[0].Ip.String != "203.0.113.7" ||
+		got[0].UserID.UUID != uid || !got[0].UserID.Valid {
+		t.Fatalf("first attempt = %+v", got[0])
+	}
+	// An unknown account has no user, and an internal address is never kept (SessionIP in the handler drops it).
+	if got[1].UserID.Valid || got[1].Outcome != "invalid" {
+		t.Fatalf("second attempt = %+v", got[1])
+	}
+}
+
+func TestSignIn_AttemptLogRunsThroughTheAsyncHook(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := postgresMocks.NewMockQuerier(ctrl)
+	var queued []func()
+	uc := auth.NewAuthUseCase(auth.Dependencies{
+		Repo: repo, Password: password.New(password.Config{HashCost: 4}),
+		Token:      token.MustNew(token.Config{TokenSignature: "test-signing-key-that-is-long-enough"}),
+		Config:     config.AuthConfig{SessionIdleTTL: time.Hour, Hosts: testHosts("test")},
+		Sessions:   testSessions(t),
+		AttemptLog: func(f func()) { queued = append(queued, f) },
+	})
+	repo.EXPECT().GetUserByEmail(gomock.Any(), "missing@b.test").Return(postgres.User{}, pgx.ErrNoRows)
+	_, _, _ = uc.SignIn(context.Background(), "missing@b.test", "x", "", authModel.SessionMetadata{})
+	if len(queued) != 1 {
+		t.Fatalf("queued %d writes, want 1 (nothing written before the hook runs)", len(queued))
+	}
+	repo.EXPECT().CreateSignInAttempt(gomock.Any(), gomock.Any()).Return(nil)
+	queued[0]()
 }
 
 func TestSignIn_NoUser_TimingSafe(t *testing.T) {

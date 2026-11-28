@@ -1,6 +1,6 @@
 -- name: CreateAdminAuditLog :exec
-INSERT INTO admin_audit_log (id, actor_id, permission, method, route, response_status, created_at, target, changes)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+INSERT INTO admin_audit_log (id, actor_id, permission, method, route, response_status, created_at, target, changes, ip)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg(ip));
 
 -- name: ListAdminAuditLog :many
 -- One page of the journal, newest first, keyset-paged by (created_at, id).
@@ -9,7 +9,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 -- space-separated target ("event:<id> team:<id>"); a status class is
 -- status_min..status_max; cursor_created_at/cursor_id continue after the
 -- last row of the previous page.
-SELECT id, actor_id, permission, method, route, response_status, created_at, target, changes
+SELECT id, actor_id, permission, method, route, response_status, created_at, target, changes, ip
 FROM admin_audit_log
 WHERE (sqlc.narg(actor_id)::uuid IS NULL OR actor_id = sqlc.narg(actor_id)::uuid)
   AND (sqlc.narg(permission)::text IS NULL OR permission = sqlc.narg(permission)::text)

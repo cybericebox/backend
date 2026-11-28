@@ -39,7 +39,8 @@ SELECT a.id,
        a.answer,
        a.correct,
        a.practice,
-       a.received_at
+       a.received_at,
+       a.ip
 FROM challenge_attempts a
          JOIN events e ON e.id = a.event_id
          LEFT JOIN event_teams t ON t.id = a.event_team_id

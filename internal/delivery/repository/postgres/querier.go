@@ -314,6 +314,7 @@ type Querier interface {
 	// All timestamps come from the domain factory (NewSession), not DB defaults —
 	// one source of truth for entity defaults.
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	CreateSignInAttempt(ctx context.Context, arg CreateSignInAttemptParams) error
 	CreateSignalOutbox(ctx context.Context, arg CreateSignalOutboxParams) (SignalOutbox, error)
 	CreateSiteBanner(ctx context.Context, arg CreateSiteBannerParams) (SiteBanner, error)
 	CreateTeamChallenge(ctx context.Context, arg CreateTeamChallengeParams) (TeamChallenge, error)
@@ -471,6 +472,10 @@ type Querier interface {
 	EndClusterReservation(ctx context.Context, arg EndClusterReservationParams) (int64, error)
 	EnqueueErrorNotification(ctx context.Context, arg EnqueueErrorNotificationParams) (int64, error)
 	EnsureSignalHookExecution(ctx context.Context, arg EnsureSignalHookExecutionParams) error
+	// The journal entry stays; only the address goes once it is older than the period.
+	EraseAdminAuditAddresses(ctx context.Context, arg EraseAdminAuditAddressesParams) (int64, error)
+	// The attempt stays (it is scoring evidence); only the address goes once it is older than the period.
+	EraseChallengeAttemptAddresses(ctx context.Context, arg EraseChallengeAttemptAddressesParams) (int64, error)
 	EventExerciseHasAttempts(ctx context.Context, eventExerciseID uuid.UUID) (bool, error)
 	// Whether an active attachment of the event already uses the exercise, a fork
 	// of it, or the source it was forked from.
@@ -484,6 +489,7 @@ type Querier interface {
 	// the domain (Exercise.HasUnpublishedChanges) without asking.
 	// label is deliberately not compared: it names snapshots, never content.
 	ExerciseDraftDiffersFromPublished(ctx context.Context, exerciseID uuid.UUID) (bool, error)
+	ExportUserAdminAuditAddresses(ctx context.Context, userID uuid.UUID) ([]ExportUserAdminAuditAddressesRow, error)
 	ExportUserEventStaffRoles(ctx context.Context, userID uuid.UUID) ([]ExportUserEventStaffRolesRow, error)
 	ExportUserFlagAttempts(ctx context.Context, userID uuid.UUID) ([]ExportUserFlagAttemptsRow, error)
 	ExportUserFormAnswers(ctx context.Context, userID uuid.UUID) ([]ExportUserFormAnswersRow, error)
@@ -1828,6 +1834,7 @@ type Querier interface {
 	ListUserPasskeys(ctx context.Context, userID uuid.UUID) ([]UserPasskey, error)
 	ListUserProvidersForUsers(ctx context.Context, userIds []uuid.UUID) ([]ListUserProvidersForUsersRow, error)
 	ListUserSettings(ctx context.Context, userID uuid.UUID) ([]NotificationUserSetting, error)
+	ListUserSignInAttempts(ctx context.Context, userID uuid.UUID) ([]ListUserSignInAttemptsRow, error)
 	ListUserVPNConfigs(ctx context.Context, userID uuid.UUID) ([]UserVpnConfig, error)
 	ListUsersCursor(ctx context.Context, arg ListUsersCursorParams) ([]User, error)
 	// Offset mode is used by the admin table: column sorting and a page count
@@ -2071,6 +2078,7 @@ type Querier interface {
 	// is archived). The latest snapshot of each lab group stays for the latest-state readers.
 	// Events without infrastructure have no VPN rollup to wait for.
 	PurgeRolledUpEventLabObservations(ctx context.Context, arg PurgeRolledUpEventLabObservationsParams) (int64, error)
+	PurgeSignInAttempts(ctx context.Context, arg PurgeSignInAttemptsParams) (int64, error)
 	// Accounts whose registration was never finished (invited or self sign-up)
 	// whose creation and last (re)sent invitation are both before
 	// created_before; see purge_unconfirmed_accounts (migration 0100).
