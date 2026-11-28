@@ -31,6 +31,7 @@ func newFairplayFixture(t *testing.T, tag string) *fairplayFixture {
 	db := testhelpers.SetupTestDB(t)
 	ev := mustSeedEventForParticipants(t, db, tag)
 	f := &fairplayFixture{db: db, eventID: ev.ID, scanAt: epNow.Add(24 * time.Hour)}
+	rtExec(t, db, `UPDATE events SET lifecycle_configured = true WHERE id = $1`, ev.ID)
 	f.userA = mustSeedUser(t, db, tag+"-a@test.test")
 	f.userB = mustSeedUser(t, db, tag+"-b@test.test")
 	for _, team := range []struct {
