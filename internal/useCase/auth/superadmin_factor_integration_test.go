@@ -130,7 +130,7 @@ func TestBreakGlassFailsAndChangesNothingWhenTheJournalCannotBeWritten(t *testin
 	e := newFactorEnv(t, true)
 	e.makeSuperAdmin()
 	e.enrol(e.ctx(), factorPass)
-	_, err := e.db.Pool.Exec(context.Background(), `ALTER TABLE factor_journal ADD CONSTRAINT factor_journal_closed CHECK (false)`)
+	_, err := e.db.Pool.Exec(context.Background(), `ALTER TABLE factor_journal ADD CONSTRAINT factor_journal_closed CHECK (false) NOT VALID`)
 	require.NoError(t, err)
 
 	require.Error(t, e.breakGlassUC().ResetSuperAdminSecondFactor(context.Background()))
@@ -295,8 +295,96 @@ func TestMailboxLinkResendIsSpacedAndLimited(t *testing.T) {
 			break
 		}
 	}
-	wantErr(t, err, authModel.ErrAuthTooManyRequests)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorMailLimit)
 	require.Equal(t, secondFactorModel.ConfirmMaxSends, e.count(`SELECT sends FROM second_factor_pending WHERE user_id = $1`))
+}
+
+func (e *factorEnv) exec(sql string) {
+	e.t.Helper()
+	_, err := e.db.Pool.Exec(context.Background(), sql, e.userID)
+	require.NoError(e.t, err)
+}
+
+// Starting the enrolment again does not buy more mails: the counter and the time of the last mail belong to the person
+// and carry over while the pending factor has not expired; only an expired one starts the count again.
+func TestRestartingTheEnrolmentKeepsTheMailBudget(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	ctx := e.ctx()
+	_, _, _, err := e.startTOTP(ctx)
+	require.NoError(t, err)
+
+	// Right after the first mail: a short wait, nothing replaced.
+	first := e.mailedToken()
+	_, _, _, err = e.startTOTP(ctx)
+	wantErr(t, err, authModel.ErrAuthTooManyRequests)
+	require.Equal(t, 1, e.count(`SELECT sends FROM second_factor_pending WHERE user_id = $1`))
+
+	// Spaced restarts count one mail each, up to the limit.
+	for want := 2; want <= secondFactorModel.ConfirmMaxSends; want++ {
+		e.exec(`UPDATE second_factor_pending SET last_sent_at = now() - interval '2 minutes' WHERE user_id = $1`)
+		_, _, _, err = e.startTOTP(ctx)
+		require.NoError(t, err)
+		require.Equal(t, want, e.count(`SELECT sends FROM second_factor_pending WHERE user_id = $1`))
+	}
+	require.NotEqual(t, first, e.mailedToken())
+	mails := len(e.mail.types())
+
+	// The limit holds against a restart too, with the distinct error and a wait until the link expires.
+	e.exec(`UPDATE second_factor_pending SET last_sent_at = now() - interval '2 minutes' WHERE user_id = $1`)
+	_, _, _, err = e.startTOTP(ctx)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorMailLimit)
+	require.Equal(t, secondFactorModel.ConfirmMaxSends, e.count(`SELECT sends FROM second_factor_pending WHERE user_id = $1`))
+	require.Len(t, e.mail.types(), mails, "no mail went")
+
+	// Once the pending factor expired (and the hour of starts ended), a new setup starts counting again.
+	e.exec(`UPDATE second_factor_pending SET expires_at = now() - interval '1 minute' WHERE user_id = $1`)
+	e.exec(`UPDATE second_factor_starts SET window_start = now() - interval '2 hours' WHERE user_id = $1`)
+	_, _, _, err = e.startTOTP(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, e.count(`SELECT sends FROM second_factor_pending WHERE user_id = $1`))
+}
+
+// At most ConfirmMaxStarts enrolments may be started per hour whatever happens to the pending factor in between
+// (confirmed, expired, replaced); the count outlives the row and a new hour starts a new count.
+func TestEnrolmentStartsAreCappedPerHour(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	ctx := e.ctx()
+	for range secondFactorModel.ConfirmMaxStarts {
+		_, _, _, err := e.startTOTP(ctx)
+		require.NoError(t, err)
+		e.exec(`DELETE FROM second_factor_pending WHERE user_id = $1`)
+	}
+	_, _, _, err := e.startTOTP(ctx)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorMailLimit)
+	require.Zero(t, e.count(`SELECT count(*) FROM second_factor_pending WHERE user_id = $1`), "the refused start left nothing behind")
+	require.Equal(t, secondFactorModel.ConfirmMaxStarts, e.count(`SELECT starts FROM second_factor_starts WHERE user_id = $1`))
+
+	e.exec(`UPDATE second_factor_starts SET window_start = now() - interval '61 minutes' WHERE user_id = $1`)
+	_, _, _, err = e.startTOTP(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, e.count(`SELECT starts FROM second_factor_starts WHERE user_id = $1`))
+}
+
+// The journal row of the confirmation commits with the factor; when it cannot be written the confirmation fails and
+// the factor stays pending.
+func TestConfirmationFailsWhenItsJournalRowCannotBeWritten(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	ctx := e.ctx()
+	_, _, _, err := e.startTOTP(ctx)
+	require.NoError(t, err)
+	token := e.mailedToken()
+	_, err = e.db.Pool.Exec(context.Background(), `ALTER TABLE factor_journal ADD CONSTRAINT factor_journal_closed CHECK (false) NOT VALID`)
+	require.NoError(t, err)
+
+	_, err = e.uc.ConfirmSecondFactor(ctx, e.userID, token)
+	require.Error(t, err)
+	has, err := e.uc.HasSecondFactor(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.False(t, has, "no factor without its journal row")
+	require.Equal(t, 1, e.count(`SELECT count(*) FROM second_factor_pending WHERE user_id = $1`), "the link is not spent")
 }
 
 // A passkey as the first factor of a super administrator is stored only when the link is followed.

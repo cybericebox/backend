@@ -96,6 +96,14 @@ const (
 	ConfirmMaxSends       = 5
 )
 
+// The mail budget of a person across restarts of the enrolment: the counter of mails and the time of the last mail
+// carry over to a new pending factor while the older one has not expired, and at most ConfirmMaxStarts enrolments may
+// be started per ConfirmStartsWindow (counted in the database, so it holds across replicas and restarts).
+const (
+	ConfirmMaxStarts    = 5
+	ConfirmStartsWindow = time.Hour
+)
+
 // The kinds of a first factor that waits for the mailbox confirmation.
 const (
 	PendingTOTP    = "totp"

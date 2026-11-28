@@ -103,6 +103,40 @@ func (q *Queries) ConfirmUserTOTP(ctx context.Context, arg ConfirmUserTOTPParams
 	return result.RowsAffected(), nil
 }
 
+const countSecondFactorStart = `-- name: CountSecondFactorStart :execrows
+INSERT INTO second_factor_starts (user_id, window_start, starts)
+VALUES ($1, $2::timestamptz, 1)
+ON CONFLICT (user_id) DO UPDATE
+    SET window_start = CASE WHEN second_factor_starts.window_start <= $2::timestamptz - make_interval(secs => $3::float8)
+                                THEN $2::timestamptz ELSE second_factor_starts.window_start END,
+        starts       = CASE WHEN second_factor_starts.window_start <= $2::timestamptz - make_interval(secs => $3::float8)
+                                THEN 1 ELSE second_factor_starts.starts + 1 END
+WHERE second_factor_starts.window_start <= $2::timestamptz - make_interval(secs => $3::float8)
+   OR second_factor_starts.starts < $4::integer
+`
+
+type CountSecondFactorStartParams struct {
+	UserID     uuid.UUID `json:"user_id"`
+	Now        time.Time `json:"now"`
+	WindowSecs float64   `json:"window_secs"`
+	MaxStarts  int32     `json:"max_starts"`
+}
+
+// Counts one start of the enrolment of a first factor in the hour of the person. No row when max_starts starts were
+// made already in the window that is still open (window_secs long).
+func (q *Queries) CountSecondFactorStart(ctx context.Context, arg CountSecondFactorStartParams) (int64, error) {
+	result, err := q.db.Exec(ctx, countSecondFactorStart,
+		arg.UserID,
+		arg.Now,
+		arg.WindowSecs,
+		arg.MaxStarts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countUnusedUserRecoveryCodes = `-- name: CountUnusedUserRecoveryCodes :one
 SELECT count(*)
 FROM user_recovery_codes
@@ -201,6 +235,19 @@ func (q *Queries) GetSecondFactorPending(ctx context.Context, userID uuid.UUID) 
 	return i, err
 }
 
+const getSecondFactorStarts = `-- name: GetSecondFactorStarts :one
+SELECT user_id, window_start, starts
+FROM second_factor_starts
+WHERE user_id = $1
+`
+
+func (q *Queries) GetSecondFactorStarts(ctx context.Context, userID uuid.UUID) (SecondFactorStart, error) {
+	row := q.db.QueryRow(ctx, getSecondFactorStarts, userID)
+	var i SecondFactorStart
+	err := row.Scan(&i.UserID, &i.WindowStart, &i.Starts)
+	return i, err
+}
+
 const getSessionStepUp = `-- name: GetSessionStepUp :one
 SELECT step_up_at, step_up_method
 FROM sessions
@@ -278,9 +325,9 @@ func (q *Queries) LockUserForFactorChange(ctx context.Context, id uuid.UUID) (uu
 	return id_2, err
 }
 
-const putSecondFactorPending = `-- name: PutSecondFactorPending :exec
+const putSecondFactorPending = `-- name: PutSecondFactorPending :execrows
 INSERT INTO second_factor_pending (user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at, sends)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $6, 1)
+VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $6::timestamptz, 1)
 ON CONFLICT (user_id) DO UPDATE
     SET session_id   = EXCLUDED.session_id,
         kind         = EXCLUDED.kind,
@@ -289,22 +336,31 @@ ON CONFLICT (user_id) DO UPDATE
         created_at   = EXCLUDED.created_at,
         expires_at   = EXCLUDED.expires_at,
         last_sent_at = EXCLUDED.last_sent_at,
-        sends        = 1
+        sends        = CASE WHEN second_factor_pending.expires_at > $6::timestamptz
+                                THEN second_factor_pending.sends + 1 ELSE 1 END
+WHERE second_factor_pending.expires_at <= $6::timestamptz
+   OR (second_factor_pending.sends < $8::integer
+    AND second_factor_pending.last_sent_at <= $9::timestamptz)
 `
 
 type PutSecondFactorPendingParams struct {
-	UserID    uuid.UUID `json:"user_id"`
-	SessionID uuid.UUID `json:"session_id"`
-	Kind      string    `json:"kind"`
-	Payload   []byte    `json:"payload"`
-	TokenHash string    `json:"token_hash"`
-	Now       time.Time `json:"now"`
-	ExpiresAt time.Time `json:"expires_at"`
+	UserID       uuid.UUID `json:"user_id"`
+	SessionID    uuid.UUID `json:"session_id"`
+	Kind         string    `json:"kind"`
+	Payload      []byte    `json:"payload"`
+	TokenHash    string    `json:"token_hash"`
+	Now          time.Time `json:"now"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	MaxSends     int32     `json:"max_sends"`
+	SentNotAfter time.Time `json:"sent_not_after"`
 }
 
-// Holds the first factor of the person for the confirmation from the mailbox, replacing an older one.
-func (q *Queries) PutSecondFactorPending(ctx context.Context, arg PutSecondFactorPendingParams) error {
-	_, err := q.db.Exec(ctx, putSecondFactorPending,
+// Holds the first factor of the person for the confirmation from the mailbox, replacing an older one. The mail counter
+// and the time of the last mail belong to the person, not to the row: while the older pending factor has not expired,
+// a restart carries them over (this very mail counts) and is refused (no row) when the last mail is newer than
+// sent_not_after or max_sends mails went already; only an expired one starts the count again.
+func (q *Queries) PutSecondFactorPending(ctx context.Context, arg PutSecondFactorPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, putSecondFactorPending,
 		arg.UserID,
 		arg.SessionID,
 		arg.Kind,
@@ -312,8 +368,13 @@ func (q *Queries) PutSecondFactorPending(ctx context.Context, arg PutSecondFacto
 		arg.TokenHash,
 		arg.Now,
 		arg.ExpiresAt,
+		arg.MaxSends,
+		arg.SentNotAfter,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const refundUserTOTPAttempt = `-- name: RefundUserTOTPAttempt :exec

@@ -406,3 +406,37 @@ func TestRetentionPurgeExpiredTemporalCodes(t *testing.T) {
 		t.Fatal("a code that has not expired must stay")
 	}
 }
+
+func TestRetentionPurgeSecondFactorPendingAndStarts(t *testing.T) {
+	db := testhelpers.SetupTestDB(t)
+	ctx := context.Background()
+	repo := retentionRepo.New(db.Queries)
+	live, expired, orphan := mustSeedUser(t, db, "sf-live@test.test"), mustSeedUser(t, db, "sf-expired@test.test"), mustSeedUser(t, db, "sf-orphan@test.test")
+	session := func(user uuid.UUID) uuid.UUID {
+		id := uuid.Must(uuid.NewV7())
+		rtExec(t, db, `INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)`, id, user, rtNow, rtNow.Add(24*time.Hour))
+		return id
+	}
+	pending := func(user, sessionID uuid.UUID, expires time.Time) {
+		rtExec(t, db, `INSERT INTO second_factor_pending (user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at)
+VALUES ($1, $2, 'totp', '{}', 'hash', $3, $4, $3)`, user, sessionID, rtNow, expires)
+	}
+	pending(live, session(live), rtNow.Add(time.Minute))
+	pending(expired, session(expired), rtNow.Add(-time.Minute))
+	pending(orphan, uuid.Must(uuid.NewV7()), rtNow.Add(time.Minute))
+	if n := rtDrain(t, 1, func() (int64, error) { return repo.PurgeSecondFactorPending(ctx, rtNow, 1) }); n != 2 {
+		t.Fatalf("purged %d, want the expired and the orphaned factor", n)
+	}
+	if left := rtCount(t, db, `SELECT count(*) FROM second_factor_pending WHERE user_id = $1`, live); left != 1 {
+		t.Fatal("a live factor of a live session must stay")
+	}
+
+	rtExec(t, db, `INSERT INTO second_factor_starts (user_id, window_start, starts) VALUES ($1, $2, 3), ($3, $4, 1)`,
+		live, rtNow.Add(-2*time.Hour), expired, rtNow.Add(-time.Minute))
+	if n := rtDrain(t, 1, func() (int64, error) { return repo.PurgeSecondFactorStarts(ctx, rtNow.Add(-time.Hour), 1) }); n != 1 {
+		t.Fatalf("purged %d, want the count of the ended window", n)
+	}
+	if left := rtCount(t, db, `SELECT count(*) FROM second_factor_starts`); left != 1 {
+		t.Fatal("the count of an open window must stay")
+	}
+}

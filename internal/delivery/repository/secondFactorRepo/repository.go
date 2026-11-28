@@ -25,7 +25,9 @@ type Queries interface {
 	ClearUserStepUps(ctx context.Context, userID uuid.UUID) (int64, error)
 	LockUserForFactorChange(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	InsertFactorJournal(ctx context.Context, arg postgres.InsertFactorJournalParams) error
-	PutSecondFactorPending(ctx context.Context, arg postgres.PutSecondFactorPendingParams) error
+	PutSecondFactorPending(ctx context.Context, arg postgres.PutSecondFactorPendingParams) (int64, error)
+	CountSecondFactorStart(ctx context.Context, arg postgres.CountSecondFactorStartParams) (int64, error)
+	GetSecondFactorStarts(ctx context.Context, userID uuid.UUID) (postgres.SecondFactorStart, error)
 	GetSecondFactorPending(ctx context.Context, userID uuid.UUID) (postgres.SecondFactorPending, error)
 	ClaimSecondFactorPending(ctx context.Context, arg postgres.ClaimSecondFactorPendingParams) (postgres.SecondFactorPending, error)
 	RenewSecondFactorPending(ctx context.Context, arg postgres.RenewSecondFactorPendingParams) (int64, error)
@@ -239,12 +241,35 @@ func pendingOf(row postgres.SecondFactorPending) Pending {
 	}
 }
 
-// PutPending holds the first factor of the person, replacing an older one; the first mail is counted.
-func (r *Repository) PutPending(ctx context.Context, p Pending, now time.Time) error {
-	return r.q.PutSecondFactorPending(ctx, postgres.PutSecondFactorPendingParams{
+// PutPending holds the first factor of the person, replacing an older one; this mail is counted. While the older one
+// has not expired its mail counter and last-mail time carry over: false (nothing stored) when the last mail is newer than
+// sentNotAfter or maxSends mails went already.
+func (r *Repository) PutPending(ctx context.Context, p Pending, now, sentNotAfter time.Time, maxSends int) (bool, error) {
+	n, err := r.q.PutSecondFactorPending(ctx, postgres.PutSecondFactorPendingParams{
 		UserID: p.UserID, SessionID: p.SessionID, Kind: p.Kind, Payload: p.Payload, TokenHash: p.TokenHash,
-		Now: now, ExpiresAt: p.ExpiresAt,
+		Now: now, ExpiresAt: p.ExpiresAt, SentNotAfter: sentNotAfter, MaxSends: int32(maxSends), //nolint:gosec // a small constant
 	})
+	return n == 1, err
+}
+
+// CountStart counts one start of the enrolment of the person in the open window; false when maxStarts were made already.
+func (r *Repository) CountStart(ctx context.Context, userID uuid.UUID, now time.Time, window time.Duration, maxStarts int) (bool, error) {
+	n, err := r.q.CountSecondFactorStart(ctx, postgres.CountSecondFactorStartParams{
+		UserID: userID, Now: now, WindowSecs: window.Seconds(), MaxStarts: int32(maxStarts), //nolint:gosec // a small constant
+	})
+	return n == 1, err
+}
+
+// StartsWindowOpened returns when the open window of starts of the person began; found is false when there is none.
+func (r *Repository) StartsWindowOpened(ctx context.Context, userID uuid.UUID) (at time.Time, found bool, err error) {
+	row, err := r.q.GetSecondFactorStarts(ctx, userID)
+	if repositoryTools.IsObjectNotFoundError(err) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return row.WindowStart, true, nil
 }
 
 // GetPending returns the pending factor of the person; found is false when there is none.

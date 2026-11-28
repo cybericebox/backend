@@ -619,3 +619,24 @@ SELECT count(*) FROM event_lab_observations WHERE observed_at < sqlc.arg(observe
 -- Drops an archive chunk that cannot be read (its rows go with it from event_lab_archived_rows, so the raw rows it held
 -- count as unarchived again).
 DELETE FROM event_lab_observation_archives WHERE id = sqlc.arg(id);
+
+-- name: PurgeSecondFactorPending :execrows
+-- A first factor that waits for the mailbox confirmation is useless once its link expired (kept a grace period for the
+-- resend limit of the person), or when the session it was started on is gone: nobody can confirm it any more. The
+-- sealed secret or passkey it holds goes with it.
+DELETE FROM second_factor_pending doomed
+WHERE doomed.user_id IN (SELECT pending.user_id
+                         FROM second_factor_pending pending
+                         WHERE pending.expires_at < sqlc.arg(expired_before)
+                            OR NOT EXISTS (SELECT 1 FROM sessions sess WHERE sess.id = pending.session_id)
+                         ORDER BY pending.user_id
+                         LIMIT sqlc.arg(batch_size));
+
+-- name: PurgeSecondFactorStarts :execrows
+-- The counts of enrolment starts of a window that ended (the window is an hour long) hold nothing worth keeping.
+DELETE FROM second_factor_starts doomed
+WHERE doomed.user_id IN (SELECT counted.user_id
+                         FROM second_factor_starts counted
+                         WHERE counted.window_start < sqlc.arg(window_before)
+                         ORDER BY counted.user_id
+                         LIMIT sqlc.arg(batch_size));

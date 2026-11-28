@@ -191,6 +191,9 @@ type Querier interface {
 	CountPlatformStandsByStatus(ctx context.Context) ([]CountPlatformStandsByStatusRow, error)
 	// active = lease not over yet, expired = the lease is over but the lab is not cleaned up yet.
 	CountPlatformTestLabs(ctx context.Context, now time.Time) (CountPlatformTestLabsRow, error)
+	// Counts one start of the enrolment of a first factor in the hour of the person. No row when max_starts starts were
+	// made already in the window that is still open (window_secs long).
+	CountSecondFactorStart(ctx context.Context, arg CountSecondFactorStartParams) (int64, error)
 	// Raw rows past the period that are still there.
 	CountStaleLabObservations(ctx context.Context, observedBefore time.Time) (int64, error)
 	CountTargetsByChannelStatusSince(ctx context.Context, createdAt time.Time) ([]CountTargetsByChannelStatusSinceRow, error)
@@ -857,6 +860,7 @@ type Querier interface {
 	GetResourceChangeRequest(ctx context.Context, id uuid.UUID) (ResourceChangeRequest, error)
 	GetResourceReservation(ctx context.Context, id uuid.UUID) (ResourceReservation, error)
 	GetSecondFactorPending(ctx context.Context, userID uuid.UUID) (SecondFactorPending, error)
+	GetSecondFactorStarts(ctx context.Context, userID uuid.UUID) (SecondFactorStart, error)
 	GetSessionByID(ctx context.Context, id uuid.UUID) (Session, error)
 	GetSessionStepUp(ctx context.Context, id uuid.UUID) (GetSessionStepUpRow, error)
 	GetSessionsByUser(ctx context.Context, userID uuid.UUID) ([]Session, error)
@@ -2137,13 +2141,22 @@ type Querier interface {
 	// is archived). The latest snapshot of each lab group stays for the latest-state readers.
 	// Events without infrastructure have no VPN rollup to wait for.
 	PurgeRolledUpEventLabObservations(ctx context.Context, arg PurgeRolledUpEventLabObservationsParams) (int64, error)
+	// A first factor that waits for the mailbox confirmation is useless once its link expired (kept a grace period for the
+	// resend limit of the person), or when the session it was started on is gone: nobody can confirm it any more. The
+	// sealed secret or passkey it holds goes with it.
+	PurgeSecondFactorPending(ctx context.Context, arg PurgeSecondFactorPendingParams) (int64, error)
+	// The counts of enrolment starts of a window that ended (the window is an hour long) hold nothing worth keeping.
+	PurgeSecondFactorStarts(ctx context.Context, arg PurgeSecondFactorStartsParams) (int64, error)
 	PurgeSignInAttempts(ctx context.Context, arg PurgeSignInAttemptsParams) (int64, error)
 	// Accounts whose registration was never finished (invited or self sign-up)
 	// whose creation and last (re)sent invitation are both before
 	// created_before; see purge_unconfirmed_accounts (migration 0100).
 	PurgeUnconfirmedAccounts(ctx context.Context, arg PurgeUnconfirmedAccountsParams) (int64, error)
-	// Holds the first factor of the person for the confirmation from the mailbox, replacing an older one.
-	PutSecondFactorPending(ctx context.Context, arg PutSecondFactorPendingParams) error
+	// Holds the first factor of the person for the confirmation from the mailbox, replacing an older one. The mail counter
+	// and the time of the last mail belong to the person, not to the row: while the older pending factor has not expired,
+	// a restart carries them over (this very mail counts) and is refused (no row) when the last mail is newer than
+	// sent_not_after or max_sends mails went already; only an expired one starts the count again.
+	PutSecondFactorPending(ctx context.Context, arg PutSecondFactorPendingParams) (int64, error)
 	// Event deletion: queue every team LabGroup of the event (VPN-only groups
 	// included) so the teardown survives the cascading removal of the event.
 	QueueEventLabGroupCleanup(ctx context.Context, arg QueueEventLabGroupCleanupParams) (int64, error)

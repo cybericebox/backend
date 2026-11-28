@@ -323,6 +323,7 @@
   "23813": "This confirmation link is not valid",
   "23814": "This confirmation link has expired",
   "23815": "Nothing is waiting for confirmation",
+  "23816": "Mail limit reached, restart the setup later",
   "30101": "Setting not found",
   "30201": "Notification dispatch not found",
   "30202": "Notification template not found",

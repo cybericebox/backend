@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rs/zerolog/log"
+
+	"github.com/cybericebox/backend/pkg/err"
 
 	"github.com/cybericebox/backend/internal/delivery/repository/secondFactorRepo"
 	"github.com/cybericebox/backend/internal/model"
@@ -98,13 +101,49 @@ func (u *AuthUseCase) holdFirstFactor(ctx context.Context, tx factorTx, userID u
 		return "", err
 	}
 	now := time.Now()
-	if err = tx.factors.PutPending(ctx, secondFactorRepo.Pending{
+	// The mail budget is the person's, not the row's: a restart while the older pending factor lives carries its
+	// counter and last-mail time over, so starting again does not buy more mails.
+	held, err := tx.factors.PutPending(ctx, secondFactorRepo.Pending{
 		UserID: userID, SessionID: sessionID, Kind: kind, Payload: raw, TokenHash: hashTemporalCode(token),
 		ExpiresAt: now.Add(secondFactorModel.SecondFactorConfirmTTL),
-	}, now); err != nil {
+	}, now, now.Add(-secondFactorModel.ConfirmResendInterval), secondFactorModel.ConfirmMaxSends)
+	if err != nil {
 		return "", model.ErrPlatform.WithError(err).WithMessage("Failed to hold the factor for confirmation").Err()
 	}
+	if !held {
+		return "", u.restartRefused(ctx, tx, userID, now)
+	}
+	counted, err := tx.factors.CountStart(ctx, userID, now, secondFactorModel.ConfirmStartsWindow, secondFactorModel.ConfirmMaxStarts)
+	if err != nil {
+		return "", model.ErrPlatform.WithError(err).WithMessage("Failed to count the start of the enrolment").Err()
+	}
+	if !counted {
+		opened, found, sErr := tx.factors.StartsWindowOpened(ctx, userID)
+		if sErr != nil || !found {
+			return "", model.ErrPlatform.WithError(sErr).WithMessage("Failed to read the starts of the enrolment").Err()
+		}
+		return "", mailLimit(opened.Add(secondFactorModel.ConfirmStartsWindow).Sub(now))
+	}
 	return token, nil
+}
+
+// mailLimit is the answer once the confirmation mails of the person are used up; wait is when a new setup may start.
+func mailLimit(wait time.Duration) error {
+	seconds := max(int64(math.Ceil(wait.Seconds())), 1)
+	return secondFactorModel.ErrSecondFactorMailLimit.WithDetail(err.DetailRetryAfterSeconds, seconds).Err()
+}
+
+// restartRefused explains why the enrolment could not be held: the last mail went less than the resend interval ago
+// (a short wait), or the mails of the still living pending factor are used up (wait for its link to expire).
+func (u *AuthUseCase) restartRefused(ctx context.Context, tx factorTx, userID uuid.UUID, now time.Time) error {
+	old, found, err := tx.factors.GetPending(ctx, userID)
+	if err != nil || !found {
+		return model.ErrPlatform.WithError(err).WithMessage("Failed to read the pending factor").Err()
+	}
+	if old.Sends >= secondFactorModel.ConfirmMaxSends {
+		return mailLimit(old.ExpiresAt.Sub(now))
+	}
+	return tooManyRequests(old.LastSentAt.Add(secondFactorModel.ConfirmResendInterval).Sub(now))
 }
 
 // sendConfirmation mails the link; the mail goes whatever the notification preferences say.
@@ -241,12 +280,17 @@ func (u *AuthUseCase) ConfirmSecondFactor(ctx context.Context, userID uuid.UUID,
 				return cErr
 			}
 		}
+		// The journal entry commits with the factor: no factor without its trace.
+		if cErr = tx.journal.RecordFactorEvent(ctx, secondFactorModel.JournalEvent{
+			Action: action, UserID: userID, At: now, Reason: reason,
+		}); cErr != nil {
+			return model.ErrPlatform.WithError(cErr).WithMessage("Failed to journal the confirmed factor").Err()
+		}
 		return afterFactorChange(ctx, tx, userID)
 	})
 	if err != nil {
 		return ConfirmedFactor{}, err
 	}
-	u.journal(ctx, action, userID, reason)
 	u.noticeFactorChange(ctx, userID, factorAdded)
 	return out, nil
 }
@@ -287,7 +331,7 @@ func (u *AuthUseCase) ResendSecondFactorConfirmation(ctx context.Context, userID
 	}
 	now := time.Now()
 	if p.Sends >= secondFactorModel.ConfirmMaxSends {
-		return nil, tooManyRequests(max(time.Until(p.ExpiresAt), secondFactorModel.ConfirmResendInterval))
+		return nil, mailLimit(max(time.Until(p.ExpiresAt), secondFactorModel.ConfirmResendInterval))
 	}
 	if wait := p.LastSentAt.Add(secondFactorModel.ConfirmResendInterval).Sub(now); wait > 0 {
 		return nil, tooManyRequests(wait)
@@ -304,6 +348,9 @@ func (u *AuthUseCase) ResendSecondFactorConfirmation(ctx context.Context, userID
 	}
 	if !renewed {
 		// A parallel resend won, or the limit was reached meanwhile.
+		if again, found, gErr := u.factors.GetPending(ctx, userID); gErr == nil && found && again.Sends >= secondFactorModel.ConfirmMaxSends {
+			return nil, mailLimit(max(time.Until(again.ExpiresAt), secondFactorModel.ConfirmResendInterval))
+		}
 		return nil, tooManyRequests(secondFactorModel.ConfirmResendInterval)
 	}
 	return u.mailPending(ctx, userID, token)

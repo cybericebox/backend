@@ -18,6 +18,7 @@ import (
 	notificationTypes "github.com/cybericebox/backend/internal/model/notification/types"
 	notificationPayloads "github.com/cybericebox/backend/internal/model/notification/types/payloads"
 	retentionModel "github.com/cybericebox/backend/internal/model/retention"
+	secondFactorModel "github.com/cybericebox/backend/internal/model/secondFactor"
 )
 
 // deletionDateLayout is the date format of the warning email (uk templates).
@@ -66,6 +67,8 @@ type (
 		PurgeExpiredEventInvitations(ctx context.Context, expiredBefore time.Time, batchSize int32) (int64, error)
 		PurgeUnconfirmedAccounts(ctx context.Context, createdBefore, now time.Time, batchSize int32) (int64, error)
 		PurgeExpiredTemporalCodes(ctx context.Context, expiredBefore time.Time, batchSize int32) (int64, error)
+		PurgeSecondFactorPending(ctx context.Context, expiredBefore time.Time, batchSize int32) (int64, error)
+		PurgeSecondFactorStarts(ctx context.Context, windowBefore time.Time, batchSize int32) (int64, error)
 	}
 
 	// Notifier is the dispatch port (satisfied by the aggregate *NotificationDispatcher).
@@ -214,6 +217,14 @@ func (u *RetentionUseCase) EnforceDataRetention(ctx context.Context) error {
 	temporalCodes := step(func(ctx context.Context) (int64, error) {
 		return u.store.PurgeExpiredTemporalCodes(ctx, started, batch)
 	})
+	// A first factor waiting for its mailbox confirmation holds a sealed secret or a passkey: it goes with its expired
+	// link or its gone session; the counts of enrolment starts go when their hour ended.
+	secondFactorPending := step(func(ctx context.Context) (int64, error) {
+		return u.store.PurgeSecondFactorPending(ctx, started, batch)
+	})
+	secondFactorStarts := step(func(ctx context.Context) (int64, error) {
+		return u.store.PurgeSecondFactorStarts(ctx, started.Add(-secondFactorModel.ConfirmStartsWindow), batch)
+	})
 
 	// Raw rows past their period that are still there (their event is not archived, or the archive keeps failing)
 	// hold personal data beyond the period: say so.
@@ -245,6 +256,8 @@ func (u *RetentionUseCase) EnforceDataRetention(ctx context.Context) error {
 		Int64("expired_invitations", invitations).
 		Int64("unconfirmed_accounts", unconfirmedAccounts).
 		Int64("expired_temporal_codes", temporalCodes).
+		Int64("second_factor_pending", secondFactorPending).
+		Int64("second_factor_starts", secondFactorStarts).
 		Dur("took", u.now().Sub(started)).
 		Msg("data retention: purge run")
 	if err != nil {

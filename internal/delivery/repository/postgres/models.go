@@ -1276,6 +1276,12 @@ type SecondFactorPending struct {
 	Sends      int32     `json:"sends"`
 }
 
+type SecondFactorStart struct {
+	UserID      uuid.UUID `json:"user_id"`
+	WindowStart time.Time `json:"window_start"`
+	Starts      int32     `json:"starts"`
+}
+
 type Session struct {
 	ID           uuid.UUID          `json:"id"`
 	UserID       uuid.UUID          `json:"user_id"`

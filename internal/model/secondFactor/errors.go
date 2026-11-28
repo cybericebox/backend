@@ -1,6 +1,8 @@
 package secondFactorModel
 
 import (
+	"net/http"
+
 	"github.com/cybericebox/backend/pkg/err"
 
 	"github.com/cybericebox/backend/internal/model"
@@ -8,7 +10,7 @@ import (
 
 // Error-code convention: see internal/model/auth/errors.go. Enforced by `mise run lint:errors`.
 //
-// SecondFactorObjectCode — next free detail code: 16.
+// SecondFactorObjectCode — next free detail code: 17.
 //
 //nolint:gochecknoglobals,mnd // the error registry: one var per code, parsed by tools/errorcatalog
 var (
@@ -69,4 +71,12 @@ var (
 	// started, confirmed already, or started on another session). The client starts the enrolment again.
 	ErrSecondFactorNoPending = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
 					WithMessage("Nothing is waiting for confirmation").WithDetailCode(15)
+	// ErrSecondFactorMailLimit (HTTP 429): the confirmation mails of this person are used up: ConfirmMaxSends for the
+	// pending factor (resend), or ConfirmMaxStarts starts of the enrolment in ConfirmStartsWindow. Unlike
+	// ErrAuthTooManyRequests it is not a short wait: the Retry-After detail says when a new setup may start (when
+	// the current link expires, or when the window of starts ends). The client tells the person to start the setup
+	// again later.
+	ErrSecondFactorMailLimit = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("Mail limit reached, restart the setup later").WithDetailCode(16).
+					WithHTTPCode(http.StatusTooManyRequests)
 )

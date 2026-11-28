@@ -69,6 +69,8 @@ type Queries interface {
 	ListInactiveAccountsToDelete(context.Context, postgres.ListInactiveAccountsToDeleteParams) ([]postgres.ListInactiveAccountsToDeleteRow, error)
 	PurgeExpiredEventInvitations(context.Context, postgres.PurgeExpiredEventInvitationsParams) (int64, error)
 	PurgeExpiredTemporalCodes(context.Context, postgres.PurgeExpiredTemporalCodesParams) (int64, error)
+	PurgeSecondFactorPending(context.Context, postgres.PurgeSecondFactorPendingParams) (int64, error)
+	PurgeSecondFactorStarts(context.Context, postgres.PurgeSecondFactorStartsParams) (int64, error)
 	PurgeUnconfirmedAccounts(context.Context, postgres.PurgeUnconfirmedAccountsParams) (int64, error)
 }
 
@@ -521,4 +523,15 @@ func (r *Repository) StaleLabObservations(ctx context.Context, before time.Time)
 // DeleteLabArchiveChunk drops a chunk that cannot be read.
 func (r *Repository) DeleteLabArchiveChunk(ctx context.Context, id uuid.UUID) error {
 	return r.q.DeleteLabArchiveChunk(ctx, id)
+}
+
+// PurgeSecondFactorPending removes up to batchSize first factors that wait for the mailbox confirmation and whose link
+// expired before expiredBefore, or whose session is gone.
+func (r *Repository) PurgeSecondFactorPending(ctx context.Context, expiredBefore time.Time, batchSize int32) (int64, error) {
+	return r.q.PurgeSecondFactorPending(ctx, postgres.PurgeSecondFactorPendingParams{ExpiredBefore: expiredBefore, BatchSize: batchSize})
+}
+
+// PurgeSecondFactorStarts removes up to batchSize counts of enrolment starts whose window opened before windowBefore.
+func (r *Repository) PurgeSecondFactorStarts(ctx context.Context, windowBefore time.Time, batchSize int32) (int64, error) {
+	return r.q.PurgeSecondFactorStarts(ctx, postgres.PurgeSecondFactorStartsParams{WindowBefore: windowBefore, BatchSize: batchSize})
 }

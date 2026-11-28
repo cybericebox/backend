@@ -1427,6 +1427,21 @@ func (mr *MockQuerierMockRecorder) CountPlatformTestLabs(ctx, now any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountPlatformTestLabs", reflect.TypeOf((*MockQuerier)(nil).CountPlatformTestLabs), ctx, now)
 }
 
+// CountSecondFactorStart mocks base method.
+func (m *MockQuerier) CountSecondFactorStart(ctx context.Context, arg postgres.CountSecondFactorStartParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountSecondFactorStart", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountSecondFactorStart indicates an expected call of CountSecondFactorStart.
+func (mr *MockQuerierMockRecorder) CountSecondFactorStart(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountSecondFactorStart", reflect.TypeOf((*MockQuerier)(nil).CountSecondFactorStart), ctx, arg)
+}
+
 // CountStaleLabObservations mocks base method.
 func (m *MockQuerier) CountStaleLabObservations(ctx context.Context, observedBefore time.Time) (int64, error) {
 	m.ctrl.T.Helper()
@@ -7124,6 +7139,21 @@ func (m *MockQuerier) GetSecondFactorPending(ctx context.Context, userID uuid.UU
 func (mr *MockQuerierMockRecorder) GetSecondFactorPending(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSecondFactorPending", reflect.TypeOf((*MockQuerier)(nil).GetSecondFactorPending), ctx, userID)
+}
+
+// GetSecondFactorStarts mocks base method.
+func (m *MockQuerier) GetSecondFactorStarts(ctx context.Context, userID uuid.UUID) (postgres.SecondFactorStart, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSecondFactorStarts", ctx, userID)
+	ret0, _ := ret[0].(postgres.SecondFactorStart)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSecondFactorStarts indicates an expected call of GetSecondFactorStarts.
+func (mr *MockQuerierMockRecorder) GetSecondFactorStarts(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSecondFactorStarts", reflect.TypeOf((*MockQuerier)(nil).GetSecondFactorStarts), ctx, userID)
 }
 
 // GetSessionByID mocks base method.
@@ -14478,6 +14508,36 @@ func (mr *MockQuerierMockRecorder) PurgeRolledUpEventLabObservations(ctx, arg an
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeRolledUpEventLabObservations", reflect.TypeOf((*MockQuerier)(nil).PurgeRolledUpEventLabObservations), ctx, arg)
 }
 
+// PurgeSecondFactorPending mocks base method.
+func (m *MockQuerier) PurgeSecondFactorPending(ctx context.Context, arg postgres.PurgeSecondFactorPendingParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeSecondFactorPending", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PurgeSecondFactorPending indicates an expected call of PurgeSecondFactorPending.
+func (mr *MockQuerierMockRecorder) PurgeSecondFactorPending(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeSecondFactorPending", reflect.TypeOf((*MockQuerier)(nil).PurgeSecondFactorPending), ctx, arg)
+}
+
+// PurgeSecondFactorStarts mocks base method.
+func (m *MockQuerier) PurgeSecondFactorStarts(ctx context.Context, arg postgres.PurgeSecondFactorStartsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeSecondFactorStarts", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PurgeSecondFactorStarts indicates an expected call of PurgeSecondFactorStarts.
+func (mr *MockQuerierMockRecorder) PurgeSecondFactorStarts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeSecondFactorStarts", reflect.TypeOf((*MockQuerier)(nil).PurgeSecondFactorStarts), ctx, arg)
+}
+
 // PurgeSignInAttempts mocks base method.
 func (m *MockQuerier) PurgeSignInAttempts(ctx context.Context, arg postgres.PurgeSignInAttemptsParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -14509,11 +14569,12 @@ func (mr *MockQuerierMockRecorder) PurgeUnconfirmedAccounts(ctx, arg any) *gomoc
 }
 
 // PutSecondFactorPending mocks base method.
-func (m *MockQuerier) PutSecondFactorPending(ctx context.Context, arg postgres.PutSecondFactorPendingParams) error {
+func (m *MockQuerier) PutSecondFactorPending(ctx context.Context, arg postgres.PutSecondFactorPendingParams) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "PutSecondFactorPending", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // PutSecondFactorPending indicates an expected call of PutSecondFactorPending.

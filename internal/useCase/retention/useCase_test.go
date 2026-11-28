@@ -15,6 +15,7 @@ import (
 	notificationTypes "github.com/cybericebox/backend/internal/model/notification/types"
 	notificationPayloads "github.com/cybericebox/backend/internal/model/notification/types/payloads"
 	retentionModel "github.com/cybericebox/backend/internal/model/retention"
+	secondFactorModel "github.com/cybericebox/backend/internal/model/secondFactor"
 	"github.com/cybericebox/backend/internal/useCase/retention"
 )
 
@@ -174,6 +175,12 @@ func (s *fakeStore) PurgeUnconfirmedAccounts(_ context.Context, before, _ time.T
 }
 func (s *fakeStore) PurgeExpiredTemporalCodes(_ context.Context, before time.Time, _ int32) (int64, error) {
 	return s.purge("temporal_codes", before)
+}
+func (s *fakeStore) PurgeSecondFactorPending(_ context.Context, before time.Time, _ int32) (int64, error) {
+	return s.purge("second_factor_pending", before)
+}
+func (s *fakeStore) PurgeSecondFactorStarts(_ context.Context, before time.Time, _ int32) (int64, error) {
+	return s.purge("second_factor_starts", before)
 }
 func (s *fakeStore) ClearReturnedInactivityWarnings(context.Context) (int64, error) {
 	s.clearCall++
@@ -349,6 +356,7 @@ func TestEnforceDataRetention_DrainsBatchesWithPolicyCutoffs(t *testing.T) {
 	for name, cutoff := range map[string]time.Time{
 		"sessions": want.SessionsExpiredBefore, "lab": want.LabParticipantsBefore, "lab_telemetry_participants": want.LabParticipantsBefore, "lab_rolled_up": want.LabRolledUpBefore, "capacity": want.LabObservedBefore, "lab_telemetry": want.LabObservedBefore,
 		"dispatches": want.DispatchesCreatedBefore, "signals": want.SignalsCreatedBefore, "analytics": want.AnalyticsEventsEndedBefore, "answers": want.EventsEndedBefore, "deleted": now,
+		"second_factor_pending": now, "second_factor_starts": now.Add(-secondFactorModel.ConfirmStartsWindow),
 		"invitations": want.InvitationsExpiredBefore, "pending": want.PendingAccountsCreatedBefore,
 		"answer_files": want.EventsEndedBefore, "unused_answer_files": want.UnusedAnswerFilesCreatedBefore,
 		"sign_in_attempts": want.ClientAddressesBefore, "attempt_addresses": want.ClientAddressesBefore, "audit_addresses": want.ClientAddressesBefore, "lab_client_addresses": want.ClientAddressesBefore, "fairplay_addresses": want.ClientAddressesBefore,

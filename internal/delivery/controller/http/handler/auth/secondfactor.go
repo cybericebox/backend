@@ -242,7 +242,7 @@ func (h *Handler) secondFactorConfirm(ctx *gin.Context) {
 // @Summary  Mail a new confirmation link for the pending first factor (the old link stops working)
 // @Tags     auth
 // @Produce  json
-// @Description  At least 1 minute between two mails and at most 5 mails per pending factor (429 with RetryAfterSeconds). 400 SECOND_FACTOR 15 when this session has nothing pending.
+// @Description  At least 1 minute between two mails (429 AUTH 28 with RetryAfterSeconds) and at most 5 mails per pending factor; after the fifth, 429 SECOND_FACTOR 16 (mail limit reached: a new setup may start when RetryAfterSeconds have passed, that is when the current link expires). Starting the enrolment again does not reset the count while the pending factor lives, and at most 5 enrolments may be started per hour (the same SECOND_FACTOR 16). 400 SECOND_FACTOR 15 when this session has nothing pending.
 // @Success  200  {object}  response.Response{data=secondFactorResendResponse}
 // @Failure  400  {object}  response.Response
 // @Failure  429  {object}  response.Response
