@@ -1024,6 +1024,7 @@ type Querier interface {
 	ListErrorNotificationDeliveries(ctx context.Context, groupID uuid.UUID) ([]ErrorNotificationDelivery, error)
 	ListErrorSamples(ctx context.Context, arg ListErrorSamplesParams) ([]ErrorSample, error)
 	ListErrorTelegramChats(ctx context.Context) ([]ErrorJournalTelegramChat, error)
+	ListEventAccessGrants(ctx context.Context, arg ListEventAccessGrantsParams) ([]ListEventAccessGrantsRow, error)
 	// The event-wide 5-minute series in [from_at, to_at).
 	ListEventActivitySeries(ctx context.Context, arg ListEventActivitySeriesParams) ([]ListEventActivitySeriesRow, error)
 	// Event analytics "Tasks" and "Progress" (docs/EVENT-ANALYTICS.md §6.3, §6.4).
@@ -1550,6 +1551,8 @@ type Querier interface {
 	// The blobs still stored plain that the encryption pass has to move, after the cursor: every plain blob except one that
 	// only public images use (some file of it is referenced by a public kind and none by any other).
 	ListPlainBlobs(ctx context.Context, arg ListPlainBlobsParams) ([]ListPlainBlobsRow, error)
+	// The platform grants of a user (expired ones included: the evaluator drops them by the clock).
+	ListPlatformAccessGrants(ctx context.Context, subjectID uuid.UUID) ([]ListPlatformAccessGrantsRow, error)
 	// Active platform administrators (super admins and admins; read-only admin
 	// viewers cannot act on requests).
 	ListPlatformAdminUserIDs(ctx context.Context) ([]uuid.UUID, error)
@@ -1830,6 +1833,8 @@ type Querier interface {
 	ListUnsettledAssistantSaves(ctx context.Context, arg ListUnsettledAssistantSavesParams) ([]ListUnsettledAssistantSavesRow, error)
 	// (a part holding back a shrink is sent again: the admin may force it, or the labs may be gone.)
 	ListUnsyncedClusterReservationAgents(ctx context.Context) ([]uuid.UUID, error)
+	// Every event grant of a user, for the events a key is held in (ScopesWith).
+	ListUserEventAccessGrants(ctx context.Context, subjectID uuid.UUID) ([]ListUserEventAccessGrantsRow, error)
 	// The events a user is a member of, for the exercises app rights summary.
 	ListUserEventMemberships(ctx context.Context, userID uuid.UUID) ([]ListUserEventMembershipsRow, error)
 	// Every user, deleted ones too, after the cursor: the pass that moves legacy avatars probes avatars/<id> for each.

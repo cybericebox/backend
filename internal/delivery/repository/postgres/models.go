@@ -1372,6 +1372,7 @@ type User struct {
 	PersonalDataPurgedAt pgtype.Timestamptz `json:"personal_data_purged_at"`
 	InvitationSentAt     pgtype.Timestamptz `json:"invitation_sent_at"`
 	LegalDocuments       []string           `json:"legal_documents"`
+	AccessVersion        int64              `json:"access_version"`
 }
 
 type UserPasskey struct {

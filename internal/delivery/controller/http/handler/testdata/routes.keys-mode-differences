@@ -1,0 +1,7 @@
+# Routes gated by a platform permission where AUTHZ_MODE=keys answers differently from the gate for a platform role
+# (TestKeysModeAgainstTheGate). Each line is a change made on purpose (spec §7.2); a new difference fails the test.
+# METHOD /api/path | role | reason
+GET /api/admin/assistant/statistics/events/:eventID | admin | gained: the event card reader sees the per-event statistics source (spec §7.2, Q14; A.3.3 #50)
+GET /api/admin/assistant/statistics/events/:eventID | admin_viewer | gained: the event card reader sees the per-event statistics source (spec §7.2, Q14; A.3.3 #50)
+PUT /api/admin/assistant/statistics/events/:eventID | admin | gained: the per-event statistics source checkbox (spec §7.2, Q14)
+GET /api/exercises/proposals | admin_viewer | lost: the proposal queue is read with exercises.publish (spec §7.2, round 3)

@@ -126,11 +126,6 @@ DELETE /api/events/:id/manage/teams/:teamID/members/:userID | event(:id) | :team
 POST   /api/events/:id/manage/teams/:teamID/members/:userID | event(:id) | :teamID,:userID
 GET    /api/events/:id/manage/teams/:teamID/staff-fields | event(:id) | :teamID
 PUT    /api/events/:id/manage/teams/:teamID/staff-fields | event(:id) | :teamID
-DELETE /api/events/:id/managers/:userID | event(:id) | :userID
-PUT    /api/events/:id/managers/:userID | event(:id) | :userID
-POST   /api/events/:id/participants/:userID/approve | event(:id) | :userID
-POST   /api/events/:id/participants/:userID/reject | event(:id) | :userID
-PATCH  /api/events/:id/solution-attempts/:attemptID/decision | event(:id) | :attemptID
 DELETE /api/events/:id/teams/:teamID | object(team) | :teamID,object(team)
 PUT    /api/events/:id/teams/:teamID | object(team) | :teamID,object(team)
 POST   /api/events/:id/teams/:teamID/captain | object(team) | :teamID,object(team)
