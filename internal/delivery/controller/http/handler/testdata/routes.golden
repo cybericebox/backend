@@ -17,6 +17,8 @@ GET    /api/admin/errors/settings | gate: platform.errors.read | layers: - | key
 PUT    /api/admin/errors/settings | gate: platform.errors.write | layers: - | keys: platform.errors.update @ platform
 POST   /api/admin/errors/settings/test | gate: platform.errors.write | layers: - | keys: platform.errors.update @ platform
 GET    /api/admin/errors/stream | gate: platform.errors.read | layers: - | keys: platform.errors.read @ platform
+GET    /api/admin/fairplay/findings | gate: platform.audit.read | layers: - | keys: platform.addresses.read @ platform
+GET    /api/admin/fairplay/findings/:findingID/evidence | gate: platform.audit.read | layers: - | keys: platform.addresses.read @ platform
 GET    /api/analytics/events | gate: analytics.read | layers: - | keys: analytics.read @ platform
 GET    /api/analytics/events/export.csv | gate: analytics.read | layers: - | keys: analytics.read @ platform
 GET    /api/analytics/events/table | gate: analytics.read | layers: - | keys: analytics.read @ platform

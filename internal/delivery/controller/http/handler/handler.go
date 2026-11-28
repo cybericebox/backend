@@ -10,15 +10,16 @@ import (
 	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/config"
 	adminAuditHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/adminAudit"
-	clientAddressHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/clientAddress"
 	assistantHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/assistant"
 	authHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/auth"
+	clientAddressHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/clientAddress"
 	dashboardHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/dashboard"
 	errorJournalHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/errorJournal"
 	eventHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/event"
 	eventAnalyticsHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/eventAnalytics"
 	eventselfHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/eventself"
 	exerciseHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/exercise"
+	fairplayHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/fairplay"
 	imageRegistryHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/imageRegistry"
 	infrastructureHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/infrastructure"
 	mailHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/mail"
@@ -58,6 +59,7 @@ type (
 		resourceCalendarHandler.IUseCase
 		adminAuditHandler.IUseCase
 		clientAddressHandler.IUseCase
+		fairplayHandler.IUseCase
 		dashboardHandler.IUseCase
 		errorJournalHandler.IUseCase
 		mailHandler.IUseCase
@@ -104,6 +106,7 @@ func (h *Handler) Init(router *gin.Engine) {
 		imageRegistryHandler.New(h.useCase, h.prot).Init(baseAPI)
 		adminAuditHandler.New(h.useCase, h.prot).Init(baseAPI)
 		clientAddressHandler.New(h.useCase, h.prot).Init(baseAPI)
+		fairplayHandler.New(h.useCase, h.prot).Init(baseAPI)
 		dashboardHandler.New(h.useCase, h.prot).Init(baseAPI)
 		errorJournalHandler.New(h.useCase, h.prot).Init(baseAPI)
 

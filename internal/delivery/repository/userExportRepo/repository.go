@@ -35,6 +35,8 @@ type Queries interface {
 	ListUserSignInAttempts(ctx context.Context, userID uuid.UUID) ([]postgres.ListUserSignInAttemptsRow, error)
 	ExportUserAdminAuditAddresses(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserAdminAuditAddressesRow, error)
 	ExportUserLabClientAddresses(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserLabClientAddressesRow, error)
+	ExportUserFairplayFindings(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserFairplayFindingsRow, error)
+	ExportUserFairplayEvidence(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserFairplayEvidenceRow, error)
 	ExportUserInbox(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserInboxRow, error)
 	ExportUserTablePrefs(
 		ctx context.Context,
@@ -159,6 +161,34 @@ func (r *Repository) fillActivity(
 			item.EventID = &id
 		}
 		out.LabClientAddresses = append(out.LabClientAddresses, item)
+	}
+
+	findings, err := r.q.ExportUserFairplayFindings(ctx, userID)
+	if err != nil {
+		return err
+	}
+	evidence, err := r.q.ExportUserFairplayEvidence(ctx, userID)
+	if err != nil {
+		return err
+	}
+	byFinding := make(map[uuid.UUID][]userModel.ExportFairPlayAddress, len(findings))
+	for _, v := range evidence {
+		byFinding[v.FindingID] = append(byFinding[v.FindingID], userModel.ExportFairPlayAddress{
+			Surface: v.Surface, Address: v.Address, Network: v.Network, FirstSeenAt: v.FirstSeenAt, LastSeenAt: v.LastSeenAt,
+			Touches: int(v.Touches),
+		})
+	}
+	out.FairPlayFindings = make([]userModel.ExportFairPlayFinding, 0, len(findings))
+	for _, v := range findings {
+		addresses := byFinding[v.ID]
+		if addresses == nil {
+			addresses = []userModel.ExportFairPlayAddress{}
+		}
+		out.FairPlayFindings = append(out.FairPlayFindings, userModel.ExportFairPlayFinding{
+			Kind: v.Kind, Strength: v.Strength, Reason: v.Reason, EventName: v.EventName,
+			DistinctNetworks: int(v.DistinctNetworks), Submissions: int(v.SubmissionCount), LabTouches: int(v.LabTouchCount),
+			WindowFrom: v.WindowFrom, WindowTo: v.WindowTo, RecordedAt: v.CreatedAt, Addresses: addresses,
+		})
 	}
 
 	out.AdminActionAddresses = make([]userModel.ExportAdminActionAddress, 0, len(actions))

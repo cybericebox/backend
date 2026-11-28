@@ -19,6 +19,7 @@ import (
 	"github.com/cybericebox/backend/internal/jobs/eventstands"
 	"github.com/cybericebox/backend/internal/jobs/exerciseexport"
 	"github.com/cybericebox/backend/internal/jobs/exerciseimport"
+	"github.com/cybericebox/backend/internal/jobs/fairplayscan"
 	"github.com/cybericebox/backend/internal/jobs/idempotencygc"
 	"github.com/cybericebox/backend/internal/jobs/imageblobpush"
 	"github.com/cybericebox/backend/internal/jobs/imageregistrygc"
@@ -76,6 +77,7 @@ type (
 		registrycheckJob.IUseCase
 		exerciseimportJob.IUseCase
 		exerciseexportJob.IUseCase
+		fairplayscanJob.IUseCase
 	}
 	workerRegistry struct {
 		uc                   iUseCase
@@ -156,6 +158,7 @@ func (wr *workerRegistry) RegisterAll(workers *river.Workers) {
 	river.AddWorker(workers, registrycheckJob.NewWorker(wr.uc))
 	river.AddWorker(workers, exerciseimportJob.NewWorker(wr.uc))
 	river.AddWorker(workers, exerciseexportJob.NewWorker(wr.uc))
+	river.AddWorker(workers, fairplayscanJob.NewWorker(wr.uc))
 }
 
 // PeriodicJobs declares the schedule-driven jobs (queried by the worker
@@ -227,6 +230,11 @@ func (wr *workerRegistry) PeriodicJobs() []*river.PeriodicJob {
 		// minute, one at a time; the next tick re-derives what is due.
 		river.NewPeriodicJob(river.PeriodicInterval(time.Minute), func() (river.JobArgs, *river.InsertOpts) {
 			return jobsModel.EventAnalyticsArgs{}, standPassInsertOpts()
+		}, &river.PeriodicJobOpts{RunOnStart: true}),
+		// Fair play address scan: the footprints of the running events and the findings, every 5 minutes, one pass at a time.
+		// Findings are only recorded; nobody is notified.
+		river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute), func() (river.JobArgs, *river.InsertOpts) {
+			return jobsModel.FairplayScanArgs{}, standPassInsertOpts()
 		}, &river.PeriodicJobOpts{RunOnStart: true}),
 		// Resource calendar readiness check: alarms, completing the teams that had no agent, expired test lab
 		// holds. One pass a minute, one at a time; the next tick re-derives everything.

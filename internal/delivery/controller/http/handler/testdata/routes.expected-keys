@@ -29,6 +29,8 @@ GET    /api/admin/errors/settings | keys: platform.errors.read @ platform | data
 PUT    /api/admin/errors/settings | keys: platform.errors.update @ platform | data: - | A.3 #63
 POST   /api/admin/errors/settings/test | keys: platform.errors.update @ platform | data: - | A.3 #64
 GET    /api/admin/errors/stream | keys: platform.errors.read @ platform | data: - | A.3 #65
+GET    /api/admin/fairplay/findings | keys: platform.addresses.read @ platform | data: - | not in A.3; override: fair play address findings of one event for the platform admin (the staff part, no address); owner decision 2026-11-28: findings are recorded, staff are not told yet
+GET    /api/admin/fairplay/findings/:findingID/evidence | keys: platform.addresses.read @ platform | data: - | not in A.3; override: the addresses behind one fair play finding; owner decision 2026-11-28 Q7: platform.addresses.read
 GET    /api/analytics/events | keys: analytics.read @ platform | data: - | A.3 #66
 GET    /api/analytics/events/export.csv | keys: analytics.read @ platform | data: - | A.3 #67
 GET    /api/analytics/events/table | keys: analytics.read @ platform | data: - | A.3 #68
