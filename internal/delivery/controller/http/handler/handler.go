@@ -9,6 +9,7 @@ import (
 
 	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/config"
+	accessGroupHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/accessGroup"
 	adminAuditHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/adminAudit"
 	assistantHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/assistant"
 	authHandler "github.com/cybericebox/backend/internal/delivery/controller/http/handler/auth"
@@ -61,6 +62,7 @@ type (
 		resourceCalendarHandler.IUseCase
 		adminAuditHandler.IUseCase
 		clientAddressHandler.IUseCase
+		accessGroupHandler.IUseCase
 		fairplayHandler.IUseCase
 		dashboardHandler.IUseCase
 		errorJournalHandler.IUseCase
@@ -93,6 +95,8 @@ type (
 		RequirePermission(required rbac.Permission) gin.HandlerFunc
 		// Route records a route's access declaration in front of its legacy gate (plan P1b).
 		Route(decl authz.Decl, legacy gin.HandlerFunc) gin.HandlerFunc
+		// RequireStepUp asks a recent confirmation for a grant, role, group or owner change (spec §6.6).
+		RequireStepUp(maxAge time.Duration, requireFactor bool) gin.HandlerFunc
 	}
 )
 
@@ -114,6 +118,7 @@ func (h *Handler) Init(router *gin.Engine) {
 		imageRegistryHandler.New(h.useCase, h.prot).Init(baseAPI)
 		adminAuditHandler.New(h.useCase, h.prot).Init(baseAPI)
 		clientAddressHandler.New(h.useCase, h.prot).Init(baseAPI)
+		accessGroupHandler.New(h.useCase, h.prot).Init(baseAPI)
 		fairplayHandler.New(h.useCase, h.prot).Init(baseAPI)
 		dashboardHandler.New(h.useCase, h.prot).Init(baseAPI)
 		errorJournalHandler.New(h.useCase, h.prot).Init(baseAPI)

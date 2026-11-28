@@ -1,5 +1,110 @@
 basePath: /api
 definitions:
+  accessGroup.grantItem:
+    properties:
+      EventID:
+        type: string
+      ExpiresAt:
+        type: string
+      GrantedAt:
+        type: string
+      GrantedBy:
+        type: string
+      ID:
+        type: string
+      Reason:
+        type: string
+      Role:
+        type: string
+      Scope:
+        type: string
+    type: object
+  accessGroup.grantRequest:
+    properties:
+      EventID:
+        type: string
+      ExpiresAt:
+        type: string
+      Reason:
+        type: string
+      Role:
+        type: string
+      Scope:
+        enum:
+        - platform
+        - event
+        type: string
+    required:
+    - Role
+    - Scope
+    type: object
+  accessGroup.groupDetail:
+    properties:
+      ArchivedAt:
+        type: string
+      CreatedAt:
+        type: string
+      CreatedBy:
+        type: string
+      Description:
+        type: string
+      ID:
+        type: string
+      MemberCount:
+        type: integer
+      Members:
+        description: Members is null for a caller without access.groups.manage.
+        items:
+          $ref: '#/definitions/accessGroup.memberItem'
+        type: array
+      Name:
+        type: string
+      UpdatedAt:
+        type: string
+    type: object
+  accessGroup.groupItem:
+    properties:
+      ArchivedAt:
+        type: string
+      CreatedAt:
+        type: string
+      CreatedBy:
+        type: string
+      Description:
+        type: string
+      ID:
+        type: string
+      MemberCount:
+        type: integer
+      Name:
+        type: string
+      UpdatedAt:
+        type: string
+    type: object
+  accessGroup.groupRequest:
+    properties:
+      Description:
+        type: string
+      Name:
+        type: string
+    required:
+    - Name
+    type: object
+  accessGroup.memberItem:
+    properties:
+      AddedAt:
+        type: string
+      AddedBy:
+        type: string
+      Email:
+        type: string
+      FirstName:
+        type: string
+      LastName:
+        type: string
+      UserID:
+        type: string
+    type: object
   adminAudit.Change:
     properties:
       After: {}
@@ -15401,6 +15506,284 @@ info:
   title: CyberICEBox API
   version: "1.0"
 paths:
+  /access/groups:
+    get:
+      parameters:
+      - description: include the archived groups
+        in: query
+        name: archived
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/accessGroup.groupItem'
+                  type: array
+              type: object
+      summary: List the access groups
+      tags:
+      - access
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: the group
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/accessGroup.groupRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/accessGroup.groupItem'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Create an access group
+      tags:
+      - access
+  /access/groups/{id}:
+    delete:
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 'Archive an access group: its grants stop reaching the members; never
+        a group the caller is in'
+      tags:
+      - access
+    get:
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/accessGroup.groupDetail'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: One access group; the members only for a holder of access.groups.manage
+      tags:
+      - access
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the group
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/accessGroup.groupRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/accessGroup.groupItem'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Rename an access group or change its description; never a group the
+        caller is in
+      tags:
+      - access
+  /access/groups/{id}/grants:
+    get:
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/accessGroup.grantItem'
+                  type: array
+              type: object
+      summary: The grants of a group, platform and event
+      tags:
+      - access
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the grant
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/accessGroup.grantRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Give a built-in role to a group at the platform or at one event (delegation
+        rule; never event_owner)
+      tags:
+      - access
+  /access/groups/{id}/grants/{grantID}:
+    delete:
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: grant
+        in: path
+        name: grantID
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Take a grant away from a group
+      tags:
+      - access
+  /access/groups/{id}/members/{userID}:
+    delete:
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the person
+        in: path
+        name: userID
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Remove a person from a group; never the caller, never a group the caller
+        is in
+      tags:
+      - access
+    put:
+      parameters:
+      - description: group
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the person
+        in: path
+        name: userID
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Add a person to a group; the caller must be able to grant everything
+        the group holds
+      tags:
+      - access
   /admin/audit-log:
     get:
       parameters:

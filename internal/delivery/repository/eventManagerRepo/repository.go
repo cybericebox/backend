@@ -19,6 +19,21 @@ type Queries interface {
 	ListEventManagers(ctx context.Context, eventID uuid.UUID) ([]postgres.EventManager, error)
 	UpsertEventManager(ctx context.Context, arg postgres.UpsertEventManagerParams) (postgres.EventManager, error)
 	DeleteNonOwnerEventManager(ctx context.Context, arg postgres.DeleteNonOwnerEventManagerParams) (int64, error)
+	HasLiveEventAccessGrant(ctx context.Context, arg postgres.HasLiveEventAccessGrantParams) (bool, error)
+	LockEventUserAccess(ctx context.Context, arg postgres.LockEventUserAccessParams) error
+}
+
+// LockUser takes, to the end of the transaction, the lock that serialises the grant of staff access to a person at an
+// event with their approval as a participant (staff never take part).
+func (r *Repository) LockUser(ctx context.Context, eventID, userID uuid.UUID) error {
+	return r.q.LockEventUserAccess(ctx, postgres.LockEventUserAccessParams{EventID: eventID, UserID: userID})
+}
+
+// HasLiveGrant reports whether the person holds a live staff grant at the event, their own or through a group that is
+// not archived (access_grants of migration 0258 and 0264). It sees what event_managers does not: a role granted only
+// through a group.
+func (r *Repository) HasLiveGrant(ctx context.Context, eventID, userID uuid.UUID) (bool, error) {
+	return r.q.HasLiveEventAccessGrant(ctx, postgres.HasLiveEventAccessGrantParams{EventID: eventID, UserID: userID})
 }
 
 func (r *Repository) List(ctx context.Context, eventID uuid.UUID) ([]eventManagerModel.EventManager, error) {
