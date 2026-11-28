@@ -136,7 +136,7 @@ type (
 			userID uuid.UUID,
 			ceremonyID, name string,
 			credential []byte,
-		) (passkeyModel.Passkey, error)
+		) (passkeyModel.Passkey, []string, error)
 		ListPasskeys(ctx context.Context, userID uuid.UUID) ([]passkeyModel.Passkey, error)
 		RemovePasskey(ctx context.Context, userID, passkeyID uuid.UUID, currentPassword string) error
 

@@ -39,6 +39,8 @@ type fakeUseCase struct {
 	calls         []string
 	auditEntries  []adminAuditUseCase.Entry
 	auditCtxErr   error
+	// enrolmentRequired is the answer of EnrolmentRequired (a super administrator without a second factor).
+	enrolmentRequired bool
 }
 
 func (f *fakeUseCase) OpenSession(_ string) (authUseCase.SessionPass, error) {
@@ -68,6 +70,9 @@ func (f *fakeUseCase) ReissueCookie(_ authUseCase.SessionPass) (string, bool) {
 func (f *fakeUseCase) SignOut(_ context.Context, _ uuid.UUID) error { return nil }
 func (f *fakeUseCase) StepUpState(context.Context, uuid.UUID) (secondFactorModel.StepUp, error) {
 	return secondFactorModel.StepUp{}, nil
+}
+func (f *fakeUseCase) EnrolmentRequired(context.Context, authModel.AuthClaims) (bool, error) {
+	return f.enrolmentRequired, nil
 }
 func (f *fakeUseCase) RecordAdminAction(ctx context.Context, entry adminAuditUseCase.Entry) error {
 	f.auditCtxErr = ctx.Err()

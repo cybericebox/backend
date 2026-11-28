@@ -176,8 +176,9 @@ func countFactors(ctx context.Context, f *secondFactorRepo.Repository, userID uu
 	return passkeys, nil
 }
 
-// guardLastFactor refuses removing a factor that is the last one of a holder of a second-factor key. Removing
-// something that is no factor (a compromised passkey) is never refused here.
+// guardLastFactor refuses removing a factor that is the last one of a holder of a second-factor key, and of a platform
+// super administrator (who must always have one, EnrolmentRequired). Removing something that is no factor (a
+// compromised passkey) is never refused here.
 func (u *AuthUseCase) guardLastFactor(ctx context.Context, tx factorTx, userID uuid.UUID, removingFactor bool, why string) error {
 	if !removingFactor {
 		return nil
@@ -185,6 +186,12 @@ func (u *AuthUseCase) guardLastFactor(ctx context.Context, tx factorTx, userID u
 	holds, err := u.factorKeys.HoldsSecondFactorKey(ctx, userID)
 	if err != nil {
 		return model.ErrPlatform.WithError(err).WithMessage("Failed to check the keys of the account").Err()
+	}
+	if !holds {
+		holds, err = u.isSuperAdmin(ctx, userID)
+		if err != nil {
+			return err
+		}
 	}
 	if !holds {
 		return nil
@@ -197,6 +204,43 @@ func (u *AuthUseCase) guardLastFactor(ctx context.Context, tx factorTx, userID u
 		return secondFactorModel.ErrLastFactor.WithError(errors.New(why)).Err()
 	}
 	return nil
+}
+
+// isSuperAdmin reports whether the account holds the platform super_admin role.
+func (u *AuthUseCase) isSuperAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
+	user, err := u.users.GetByID(ctx, userID)
+	if err != nil {
+		return false, model.ErrPlatform.WithError(err).WithMessage("Failed to get user").Err()
+	}
+	return user.Role == rbac.RoleSuperAdmin, nil
+}
+
+// factorSeenTTL is how long a super administrator's "has a second factor" answer is remembered in memory: the gate asks
+// on every request of that person. Only the positive answer is kept; the last factor of a super administrator cannot be
+// removed (guardLastFactor), so the answer goes stale only through the operator command (admin-reset-factor), which
+// the gate sees within this time.
+const factorSeenTTL = 30 * time.Second
+
+// EnrolmentRequired reports that the caller must enrol a second factor before anything else: a platform super
+// administrator without a confirmed authenticator app or a passkey that counts. It is asked on every request of a
+// super administrator (protection), so a positive answer ("has one") is cached for factorSeenTTL.
+func (u *AuthUseCase) EnrolmentRequired(ctx context.Context, claims authModel.AuthClaims) (bool, error) {
+	if claims.Role != rbac.RoleSuperAdmin {
+		return false, nil
+	}
+	if at, ok := u.factorSeen.Load(claims.UserID); ok && time.Since(at.(time.Time)) < factorSeenTTL {
+		return false, nil
+	}
+	has, err := u.HasSecondFactor(ctx, claims.UserID)
+	if err != nil {
+		return false, err
+	}
+	if has {
+		u.factorSeen.Store(claims.UserID, time.Now())
+	} else {
+		u.factorSeen.Delete(claims.UserID)
+	}
+	return !has, nil
 }
 
 // afterFactorChange runs in the transaction of every factor change: the recovery codes go with the last factor (they
@@ -534,6 +578,11 @@ func (u *AuthUseCase) SecondFactorStatus(ctx context.Context, userID uuid.UUID) 
 		return st, model.ErrPlatform.WithError(err).WithMessage("Failed to count recovery codes").Err()
 	}
 	st.HasSecondFactor = st.TOTPEnabled || st.Passkeys > 0
+	if !st.HasSecondFactor {
+		if claims, ok := rbac.CurrentUserSessionFromContext(ctx); ok {
+			st.EnrolmentRequired = claims.Role == rbac.RoleSuperAdmin
+		}
+	}
 	if sessionID, sErr := currentSession(ctx); sErr == nil {
 		s, sErr := u.stepUpOf(ctx, sessionID)
 		if sErr != nil {

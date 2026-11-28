@@ -76,6 +76,9 @@ type Status struct {
 	RecoveryCodesLeft int
 	// HasSecondFactor is true with a confirmed authenticator app or a passkey.
 	HasSecondFactor bool
+	// EnrolmentRequired is true for an account that must have a second factor (a platform super administrator) and has
+	// none yet: the session can do nothing but enrol one (ErrSecondFactorEnrolmentRequired).
+	EnrolmentRequired bool
 	// StepUp is the last confirmation of the current session; nil when there is none.
 	StepUp *StepUp
 }
@@ -92,6 +95,8 @@ const (
 	ActionTOTPRemoved      JournalAction = "factor.totp-removed"
 	ActionPasskeyAdded     JournalAction = "factor.passkey-added"
 	ActionPasskeyRemoved   JournalAction = "factor.passkey-removed"
+	// ActionBreakGlassReset is written when the operator command removed every factor of the super administrator.
+	ActionBreakGlassReset JournalAction = "factor.break-glass-reset"
 	// ActionStepUp is a confirmation of a session; the reason names the method.
 	ActionStepUp JournalAction = "factor.step-up"
 )

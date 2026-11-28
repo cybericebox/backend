@@ -41,6 +41,13 @@ type passkeyRegistrationFinishRequest struct {
 	Credential json.RawMessage `json:"Credential"`
 }
 
+// passkeyRegistrationResponse is the new passkey; as the first second factor of the account it also carries the 10
+// recovery codes, shown this once (absent otherwise).
+type passkeyRegistrationResponse struct {
+	passkeyResponse
+	RecoveryCodes []string `json:"RecoveryCodes,omitempty"`
+}
+
 type passkeyResponse struct {
 	ID             uuid.UUID  `json:"ID"`
 	Name           string     `json:"Name"`
@@ -176,7 +183,8 @@ func (h *Handler) passkeyRegistrationBegin(ctx *gin.Context) {
 // @Accept   json
 // @Produce  json
 // @Param    body  body      passkeyRegistrationFinishRequest  true  "ceremony, name and attestation"
-// @Success  200  {object}  response.Response{data=passkeyResponse}
+// @Description  As the first second factor of the account it also returns RecoveryCodes (10 one-time codes, shown once).
+// @Success  200  {object}  response.Response{data=passkeyRegistrationResponse}
 // @Failure  400  {object}  response.Response
 // @Router   /auth/passkeys/registration/finish [post]
 func (h *Handler) passkeyRegistrationFinish(ctx *gin.Context) {
@@ -186,7 +194,7 @@ func (h *Handler) passkeyRegistrationFinish(ctx *gin.Context) {
 		response.AbortWithBadRequest(ctx, err)
 		return
 	}
-	created, err := h.useCase.FinishPasskeyRegistration(
+	created, codes, err := h.useCase.FinishPasskeyRegistration(
 		ctx.Request.Context(), claims.UserID, req.CeremonyID, req.Name, req.Credential,
 	)
 	if err != nil {
@@ -194,7 +202,11 @@ func (h *Handler) passkeyRegistrationFinish(ctx *gin.Context) {
 		return
 	}
 	audit.SetTarget(ctx, "passkey:"+created.ID.String())
-	response.AbortWithData(ctx, toPasskeyResponse(created))
+	out := passkeyRegistrationResponse{passkeyResponse: toPasskeyResponse(created), RecoveryCodes: codes}
+	if len(codes) > 0 {
+		noStore(ctx)
+	}
+	response.AbortWithData(ctx, out)
 }
 
 // removePasskey godoc

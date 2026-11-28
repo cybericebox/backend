@@ -190,7 +190,7 @@ func (e *factorEnv) addPasskey(ctx context.Context) (*softAuthenticator, uuid.UU
 	a.userHandle = e.userID.Bytes()
 	reg, err := e.uc.BeginPasskeyRegistration(ctx, e.userID, factorPass)
 	require.NoError(e.t, err)
-	key, err := e.uc.FinishPasskeyRegistration(ctx, e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
+	key, _, err := e.uc.FinishPasskeyRegistration(ctx, e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
 	require.NoError(e.t, err)
 	return a, key.ID
 }

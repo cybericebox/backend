@@ -262,23 +262,25 @@ func (u *AuthUseCase) passkeyCeremonyOf(
 }
 
 // FinishPasskeyRegistration verifies the authenticator's answer (origin, RP ID hash, challenge, user
-// verification) and stores the new passkey under the person-given name.
+// verification) and stores the new passkey under the person-given name. When the passkey is the first second factor of
+// the account (no confirmed authenticator app, no other passkey that counts) the 10 recovery codes are issued too and
+// returned, shown once (the authenticator app does the same, FinishTOTPEnrolment); a further factor returns none.
 func (u *AuthUseCase) FinishPasskeyRegistration(
 	ctx context.Context,
 	userID uuid.UUID,
 	ceremonyID, name string,
 	credential []byte,
-) (passkeyModel.Passkey, error) {
+) (passkeyModel.Passkey, []string, error) {
 	if err := u.requirePasskeys(); err != nil {
-		return passkeyModel.Passkey{}, err
+		return passkeyModel.Passkey{}, nil, err
 	}
 	name, ok := passkeyModel.NormalizeName(name)
 	if !ok {
-		return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyInvalidName.Err()
+		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyInvalidName.Err()
 	}
 	claims, ok := rbac.CurrentUserSessionFromContext(ctx)
 	if !ok || claims.SessionID == uuid.Nil {
-		return passkeyModel.Passkey{}, authModel.ErrAuthReauthRequired.Err()
+		return passkeyModel.Passkey{}, nil, authModel.ErrAuthReauthRequired.Err()
 	}
 
 	var ceremony passkeyRegistrationCeremony
@@ -288,10 +290,10 @@ func (u *AuthUseCase) FinishPasskeyRegistration(
 		temporalCodeModel.PasskeyRegistrationCodeType,
 		&ceremony,
 	); err != nil {
-		return passkeyModel.Passkey{}, err
+		return passkeyModel.Passkey{}, nil, err
 	}
 	if ceremony.UserID != userID || ceremony.SessionID != claims.SessionID {
-		return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyCeremonyInvalid.
+		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyCeremonyInvalid.
 			WithError(
 				errors.New("passkey registration: ceremony belongs to another person or session"),
 			).Err()
@@ -299,25 +301,31 @@ func (u *AuthUseCase) FinishPasskeyRegistration(
 
 	user, err := u.users.GetByID(ctx, userID)
 	if err != nil {
-		return passkeyModel.Passkey{}, model.ErrPlatform.WithError(err).
+		return passkeyModel.Passkey{}, nil, model.ErrPlatform.WithError(err).
 			WithMessage("Failed to get user").
 			Err()
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(credential)
 	if err != nil {
-		return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyRegistrationFailed.WithError(err).
+		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyRegistrationFailed.WithError(err).
 			Err()
 	}
 	created, err := u.webauthn.CreateCredential(passkeyUser{user: user}, ceremony.Session, parsed)
 	if err != nil {
-		return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyRegistrationFailed.WithError(err).
+		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyRegistrationFailed.WithError(err).
 			Err()
 	}
 	// A key that did not prove user verification is no sign-in method of its own.
 	if !created.Flags.UserVerified {
-		return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyRegistrationFailed.
+		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyRegistrationFailed.
 			WithError(errors.New("passkey registration: user verification missing")).Err()
 	}
+
+	factorsBefore, err := countFactors(ctx, u.factors, userID)
+	if err != nil {
+		return passkeyModel.Passkey{}, nil, err
+	}
+	firstFactor := factorsBefore == 0
 
 	transports := make([]string, 0, len(created.Transport))
 	for _, t := range created.Transport {
@@ -342,24 +350,30 @@ func (u *AuthUseCase) FinishPasskeyRegistration(
 			err,
 		); isPg &&
 			pgErr.Code == pgerrcode.UniqueViolation {
-			return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyRegistrationFailed.
+			return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyRegistrationFailed.
 				WithError(
 					errors.New("passkey registration: credential is already registered"),
 				).Err()
 		}
-		return passkeyModel.Passkey{}, model.ErrPlatform.WithError(err).
+		return passkeyModel.Passkey{}, nil, model.ErrPlatform.WithError(err).
 			WithMessage("Failed to store passkey").
 			Err()
 	}
 	if !within {
-		return passkeyModel.Passkey{}, passkeyModel.ErrPasskeyLimit.Err()
+		return passkeyModel.Passkey{}, nil, passkeyModel.ErrPasskeyLimit.Err()
 	}
 	// A new factor: the step-ups made before it confirm nothing after it.
 	if err = u.factors.ClearStepUps(ctx, userID); err != nil {
-		return passkeyModel.Passkey{}, model.ErrPlatform.WithError(err).WithMessage("Failed to clear the step-ups").Err()
+		return passkeyModel.Passkey{}, nil, model.ErrPlatform.WithError(err).WithMessage("Failed to clear the step-ups").Err()
+	}
+	var codes []string
+	if firstFactor && stored.UserVerified && u.factorCipher != nil {
+		if codes, err = u.issueRecoveryCodes(ctx, u.factors, userID); err != nil {
+			return passkeyModel.Passkey{}, nil, err
+		}
 	}
 	u.journal(ctx, secondFactorModel.ActionPasskeyAdded, userID, stored.ID.String())
-	return stored, nil
+	return stored, codes, nil
 }
 
 // BeginPasskeySignIn starts a usernameless sign-in: the browser asks the authenticator for any passkey of this

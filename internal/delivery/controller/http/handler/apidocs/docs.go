@@ -2778,6 +2778,7 @@ const docTemplate = `{
         },
         "/auth/passkeys/registration/finish": {
             "post": {
+                "description": "As the first second factor of the account it also returns RecoveryCodes (10 one-time codes, shown once).",
                 "consumes": [
                     "application/json"
                 ],
@@ -2811,7 +2812,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.passkeyResponse"
+                                            "$ref": "#/definitions/auth.passkeyRegistrationResponse"
                                         }
                                     }
                                 }
@@ -30894,6 +30895,51 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.passkeyRegistrationResponse": {
+            "type": "object",
+            "properties": {
+                "AAGUID": {
+                    "type": "string"
+                },
+                "BackedUp": {
+                    "type": "boolean"
+                },
+                "BackupEligible": {
+                    "type": "boolean"
+                },
+                "Compromised": {
+                    "description": "Compromised is true once the key's counter went backwards; CompromisedAt says when. Such a key cannot sign in.",
+                    "type": "boolean"
+                },
+                "CompromisedAt": {
+                    "type": "string"
+                },
+                "CreatedAt": {
+                    "type": "string"
+                },
+                "ID": {
+                    "type": "string"
+                },
+                "LastUsedAt": {
+                    "type": "string"
+                },
+                "Name": {
+                    "type": "string"
+                },
+                "RecoveryCodes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "Transports": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "auth.passkeyResponse": {
             "type": "object",
             "properties": {
@@ -31055,6 +31101,10 @@ const docTemplate = `{
         "auth.secondFactorStatusResponse": {
             "type": "object",
             "properties": {
+                "EnrolmentRequired": {
+                    "description": "EnrolmentRequired: the account (a platform super administrator) must set up a passkey or an authenticator app and\nhas none; until then every other route answers 403 SECOND_FACTOR_ENROLMENT_REQUIRED.",
+                    "type": "boolean"
+                },
                 "HasSecondFactor": {
                     "type": "boolean"
                 },

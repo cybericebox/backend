@@ -8,7 +8,7 @@ import (
 
 // Error-code convention: see internal/model/auth/errors.go. Enforced by `mise run lint:errors`.
 //
-// SecondFactorObjectCode — next free detail code: 12.
+// SecondFactorObjectCode — next free detail code: 13.
 //
 //nolint:gochecknoglobals,mnd // the error registry: one var per code, parsed by tools/errorcatalog
 var (
@@ -51,4 +51,10 @@ var (
 	// does not count as a failure; the person waits for the next code.
 	ErrTOTPCodeUsed = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
 			WithMessage("This code was already used, wait for the next one").WithDetailCode(11)
+	// ErrSecondFactorEnrolmentRequired (HTTP 403): the platform super administrator has no passkey or authenticator app
+	// yet. The session exists but does nothing except enrol one (GET /auth/second-factor, the passkey and authenticator
+	// enrolment routes, GET /auth/me, sign-out); every other route answers this until the first factor is confirmed.
+	// multi-site: every gated route returns it.
+	ErrSecondFactorEnrolmentRequired = err.ErrForbidden.WithObjectCode(model.SecondFactorObjectCode).
+						WithMessage("Set up a passkey or an authenticator app to continue").WithDetailCode(12)
 )

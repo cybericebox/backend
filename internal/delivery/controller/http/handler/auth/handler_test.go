@@ -54,17 +54,19 @@ type fakeUC struct {
 	loginHint         string
 	setupStartToken   string
 	passkeyErr        error
-	exportErr         error
-	tablePrefs        *tablePrefsModel.Prefs
-	tableKey          string
-	draftKey          draftKeyModel.Key
-	draftCookie       string
-	forgotDraft       string
-	keptDraft         string
-	draftCalls        int
-	forgetDraftErr    error
-	passkeys          []passkeyModel.Passkey
-	sessionEmailErr   error
+
+	recoveryCodes   []string
+	exportErr       error
+	tablePrefs      *tablePrefsModel.Prefs
+	tableKey        string
+	draftKey        draftKeyModel.Key
+	draftCookie     string
+	forgotDraft     string
+	keptDraft       string
+	draftCalls      int
+	forgetDraftErr  error
+	passkeys        []passkeyModel.Passkey
+	sessionEmailErr error
 }
 
 func (f *fakeUC) SignIn(
@@ -297,9 +299,9 @@ func (f *fakeUC) FinishPasskeyRegistration(
 	userID uuid.UUID,
 	_, name string,
 	_ []byte,
-) (passkeyModel.Passkey, error) {
+) (passkeyModel.Passkey, []string, error) {
 	created := passkeyModel.Passkey{ID: uuid.Must(uuid.NewV7()), UserID: userID, Name: name}
-	return created, f.passkeyErr
+	return created, f.recoveryCodes, f.passkeyErr
 }
 func (f *fakeUC) ListPasskeys(_ context.Context, _ uuid.UUID) ([]passkeyModel.Passkey, error) {
 	return f.passkeys, nil

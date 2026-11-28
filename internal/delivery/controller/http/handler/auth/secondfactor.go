@@ -22,6 +22,9 @@ type secondFactorStatusResponse struct {
 	Passkeys          int        `json:"Passkeys"`
 	RecoveryCodesLeft int        `json:"RecoveryCodesLeft"`
 	HasSecondFactor   bool       `json:"HasSecondFactor"`
+	// EnrolmentRequired: the account (a platform super administrator) must set up a passkey or an authenticator app and
+	// has none; until then every other route answers 403 SECOND_FACTOR_ENROLMENT_REQUIRED.
+	EnrolmentRequired bool `json:"EnrolmentRequired"`
 	// StepUpMethod and StepUpExpiresAt describe the last step-up of this session; null without one.
 	StepUpMethod    *string    `json:"StepUpMethod"`
 	StepUpExpiresAt *time.Time `json:"StepUpExpiresAt"`
@@ -85,6 +88,7 @@ func (h *Handler) secondFactorStatus(ctx *gin.Context) {
 	out := secondFactorStatusResponse{
 		TOTPEnabled: st.TOTPEnabled, TOTPConfirmedAt: st.TOTPConfirmedAt, Passkeys: st.Passkeys,
 		RecoveryCodesLeft: st.RecoveryCodesLeft, HasSecondFactor: st.HasSecondFactor,
+		EnrolmentRequired: st.EnrolmentRequired,
 	}
 	if st.StepUp != nil && st.StepUp.Fresh(time.Now(), secondFactorModel.StepUpWindow) {
 		method, expires := string(st.StepUp.Method), st.StepUp.At.Add(secondFactorModel.StepUpWindow)
