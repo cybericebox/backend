@@ -32,6 +32,8 @@ type Queries interface {
 		ctx context.Context,
 		userID uuid.UUID,
 	) ([]postgres.ExportUserFormAnswersRow, error)
+	ListUserSignInAttempts(ctx context.Context, userID uuid.UUID) ([]postgres.ListUserSignInAttemptsRow, error)
+	ExportUserAdminAuditAddresses(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserAdminAuditAddressesRow, error)
 	ExportUserInbox(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserInboxRow, error)
 	ExportUserTablePrefs(
 		ctx context.Context,
@@ -122,6 +124,29 @@ func (r *Repository) fillActivity(
 			Correct:       v.Correct,
 			Practice:      v.Practice,
 			ReceivedAt:    v.ReceivedAt,
+			IP:            v.Ip.String,
+		})
+	}
+
+	signIns, err := r.q.ListUserSignInAttempts(ctx, userID)
+	if err != nil {
+		return err
+	}
+	out.SignInAttempts = make([]userModel.ExportSignInAttempt, 0, len(signIns))
+	for _, v := range signIns {
+		out.SignInAttempts = append(out.SignInAttempts, userModel.ExportSignInAttempt{
+			Method: v.Method, Outcome: v.Outcome, IP: v.Ip.String, CreatedAt: v.CreatedAt,
+		})
+	}
+
+	actions, err := r.q.ExportUserAdminAuditAddresses(ctx, userID)
+	if err != nil {
+		return err
+	}
+	out.AdminActionAddresses = make([]userModel.ExportAdminActionAddress, 0, len(actions))
+	for _, v := range actions {
+		out.AdminActionAddresses = append(out.AdminActionAddresses, userModel.ExportAdminActionAddress{
+			Method: v.Method, Route: v.Route, IP: v.Ip.String, CreatedAt: v.CreatedAt,
 		})
 	}
 

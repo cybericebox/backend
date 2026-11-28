@@ -23,6 +23,10 @@ definitions:
         type: string
       ID:
         type: string
+      IP:
+        description: IP is the client's public address, erased after 90 days; empty
+          when none was kept. Platform admins only.
+        type: string
       Method:
         type: string
       Permission:
@@ -14563,6 +14567,12 @@ definitions:
     properties:
       ExportedAt:
         type: string
+      adminActionAddresses:
+        description: AdminActionAddresses are the addresses of the person's administrative
+          actions of the last 90 days.
+        items:
+          $ref: '#/definitions/userModel.ExportAdminActionAddress'
+        type: array
       eventStaffRoles:
         items:
           $ref: '#/definitions/userModel.ExportEventRole'
@@ -14593,6 +14603,12 @@ definitions:
         items:
           $ref: '#/definitions/userModel.ExportSession'
         type: array
+      signInAttempts:
+        description: SignInAttempts are the person's sign-in attempts of the last
+          90 days with the address they came from.
+        items:
+          $ref: '#/definitions/userModel.ExportSignInAttempt'
+        type: array
       signInMethods:
         description: 'SignInMethods lists how the person can sign in: the kind, the
           name they gave it, and dates.'
@@ -14603,6 +14619,17 @@ definitions:
         items:
           $ref: '#/definitions/userModel.ExportTableView'
         type: array
+    type: object
+  userModel.ExportAdminActionAddress:
+    properties:
+      createdAt:
+        type: string
+      ip:
+        type: string
+      method:
+        type: string
+      route:
+        type: string
     type: object
   userModel.ExportEventRole:
     properties:
@@ -14627,6 +14654,8 @@ definitions:
       eventID:
         type: string
       eventName:
+        type: string
+      ip:
         type: string
       practice:
         type: boolean
@@ -14748,6 +14777,17 @@ definitions:
       lastSeen:
         type: string
       userAgent:
+        type: string
+    type: object
+  userModel.ExportSignInAttempt:
+    properties:
+      createdAt:
+        type: string
+      ip:
+        type: string
+      method:
+        type: string
+      outcome:
         type: string
     type: object
   userModel.ExportSignInMethod:

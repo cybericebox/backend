@@ -32,6 +32,8 @@ type Entry struct {
 	// Changes are the fields the action changed (before and after); secrets lose their values here, at the
 	// point of writing, whatever the caller passed.
 	Changes []Change
+	// IP is the client's public address (clientip.Public), or "". Only the platform admin reads it.
+	IP string
 }
 
 type UseCase struct{ repo IRepository }
@@ -55,6 +57,7 @@ func (u *UseCase) RecordAdminAction(ctx context.Context, entry Entry) error {
 		CreatedAt:      time.Now(),
 		Target:         entry.Target,
 		Changes:        changes,
+		Ip:             text(entry.IP),
 	})
 }
 

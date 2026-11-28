@@ -65,6 +65,8 @@ type auditItem struct {
 	Target         string    `json:"Target"`
 	// Changes are the fields the action changed, before and after; secrets carry Redacted and no value.
 	Changes []adminAuditUseCase.Change `json:"Changes"`
+	// IP is the client's public address, erased after 90 days; empty when none was kept. Platform admins only.
+	IP string `json:"IP"`
 }
 
 type auditPage struct {
@@ -145,6 +147,7 @@ func toItem(x postgres.AdminAuditLog) auditItem {
 		x.CreatedAt,
 		x.Target,
 		changes,
+		x.Ip.String,
 	}
 }
 
@@ -186,7 +189,7 @@ func (h *Handler) export(c *gin.Context) {
 	_, _ = c.Writer.Write([]byte{0xEF, 0xBB, 0xBF})
 	w := csv.NewWriter(c.Writer)
 	_ = w.Write(
-		[]string{"Time", "ActorID", "Permission", "Method", "Route", "Status", "Target", "Changes"},
+		[]string{"Time", "ActorID", "Permission", "Method", "Route", "Status", "Target", "Changes", "IP"},
 	)
 	truncated, err := h.useCase.ExportAdminActions(
 		c.Request.Context(),
@@ -205,6 +208,7 @@ func (h *Handler) export(c *gin.Context) {
 				strconv.Itoa(int(item.ResponseStatus)),
 				tools.CSVText(item.Target),
 				tools.CSVText(changesText(item.Changes)),
+				item.IP,
 			})
 		},
 	)
@@ -219,6 +223,7 @@ func (h *Handler) export(c *gin.Context) {
 				"",
 				"",
 				fmt.Sprintf("truncated at %d rows", adminAuditUseCase.MaxExportRows),
+				"",
 			},
 		)
 	}

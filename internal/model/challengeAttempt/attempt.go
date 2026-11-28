@@ -16,6 +16,8 @@ type Attempt struct {
 	// Practice marks a submission made after a returnable stage closed: verified and shown to the team, but kept
 	// out of every rating read.
 	Practice bool
+	// IP is the client's public address (clientip.Public), or "". Never shown to event staff.
+	IP string
 }
 
 // MaxAnswerBytes is the longest answer accepted (FLAG_ANSWER_MAX_BYTES, set once at start).

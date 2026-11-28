@@ -1,8 +1,8 @@
 -- name: CreateChallengeAttempt :one
 INSERT INTO challenge_attempts (id, event_id, event_team_id, team_challenge_id, user_id, answer, correct, received_at, created_at,
-                                practice)
+                                practice, ip)
 VALUES (sqlc.arg(id), sqlc.arg(event_id), sqlc.arg(event_team_id), sqlc.arg(team_challenge_id), sqlc.arg(user_id),
-        sqlc.arg(answer), sqlc.arg(correct), sqlc.arg(received_at), sqlc.arg(created_at), sqlc.arg(practice))
+        sqlc.arg(answer), sqlc.arg(correct), sqlc.arg(received_at), sqlc.arg(created_at), sqlc.arg(practice), sqlc.narg(ip))
 RETURNING *;
 
 -- name: GetEventSolutionAttemptCursor :one

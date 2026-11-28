@@ -62,7 +62,8 @@ SELECT a.id,
        a.answer,
        a.correct,
        a.practice,
-       a.received_at
+       a.received_at,
+       a.ip
 FROM challenge_attempts a
          JOIN events e ON e.id = a.event_id
          LEFT JOIN event_teams t ON t.id = a.event_team_id
@@ -74,15 +75,16 @@ LIMIT 20000
 `
 
 type ExportUserFlagAttemptsRow struct {
-	ID            uuid.UUID `json:"id"`
-	EventID       uuid.UUID `json:"event_id"`
-	EventName     string    `json:"event_name"`
-	TeamName      string    `json:"team_name"`
-	ChallengeName string    `json:"challenge_name"`
-	Answer        string    `json:"answer"`
-	Correct       bool      `json:"correct"`
-	Practice      bool      `json:"practice"`
-	ReceivedAt    time.Time `json:"received_at"`
+	ID            uuid.UUID   `json:"id"`
+	EventID       uuid.UUID   `json:"event_id"`
+	EventName     string      `json:"event_name"`
+	TeamName      string      `json:"team_name"`
+	ChallengeName string      `json:"challenge_name"`
+	Answer        string      `json:"answer"`
+	Correct       bool        `json:"correct"`
+	Practice      bool        `json:"practice"`
+	ReceivedAt    time.Time   `json:"received_at"`
+	Ip            pgtype.Text `json:"ip"`
 }
 
 func (q *Queries) ExportUserFlagAttempts(ctx context.Context, userID uuid.UUID) ([]ExportUserFlagAttemptsRow, error) {
@@ -104,6 +106,7 @@ func (q *Queries) ExportUserFlagAttempts(ctx context.Context, userID uuid.UUID) 
 			&i.Correct,
 			&i.Practice,
 			&i.ReceivedAt,
+			&i.Ip,
 		); err != nil {
 			return nil, err
 		}

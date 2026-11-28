@@ -19,6 +19,7 @@ import (
 	"github.com/gofrs/uuid"
 
 	"github.com/cybericebox/backend/internal/authz"
+	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/handler/labview"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/middleware"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/response"
@@ -26,6 +27,7 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/repository/eventResultRepo"
 	"github.com/cybericebox/backend/internal/limits"
 	challengeAttemptModel "github.com/cybericebox/backend/internal/model/challengeAttempt"
+	"github.com/cybericebox/backend/internal/model/clientip"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	eventFormModel "github.com/cybericebox/backend/internal/model/eventForm"
 	eventManagerModel "github.com/cybericebox/backend/internal/model/eventManager"
@@ -599,7 +601,7 @@ func (h *Handler) submitChallenge(ctx *gin.Context) {
 		response.AbortWithError(ctx, challengeAttemptModel.ErrIdempotencyKeyRequired.Err())
 		return
 	}
-	v, err := h.useCase.SubmitChallenge(ctx, eventID, claims.UserID, challengeID, eventUseCase.SubmitChallengeInput{Answer: req.Answer, IdempotencyKey: idempotencyKey, ReceivedAt: middleware.RequestReceivedAt(ctx.Request.Context())})
+	v, err := h.useCase.SubmitChallenge(ctx, eventID, claims.UserID, challengeID, eventUseCase.SubmitChallengeInput{Answer: req.Answer, IdempotencyKey: idempotencyKey, ReceivedAt: middleware.RequestReceivedAt(ctx.Request.Context()), ClientIP: clientip.Public(clientaddr.FromRequest(ctx.Request))})
 	if err != nil {
 		response.AbortWithError(ctx, err)
 		return

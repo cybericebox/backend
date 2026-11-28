@@ -54,23 +54,24 @@ func (q *Queries) CountEventSolutionAttempts(ctx context.Context, arg CountEvent
 
 const createChallengeAttempt = `-- name: CreateChallengeAttempt :one
 INSERT INTO challenge_attempts (id, event_id, event_team_id, team_challenge_id, user_id, answer, correct, received_at, created_at,
-                                practice)
+                                practice, ip)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9, $10)
-RETURNING id, event_id, event_team_id, team_challenge_id, user_id, answer, correct, received_at, created_at, practice
+        $6, $7, $8, $9, $10, $11)
+RETURNING id, event_id, event_team_id, team_challenge_id, user_id, answer, correct, received_at, created_at, practice, ip
 `
 
 type CreateChallengeAttemptParams struct {
-	ID              uuid.UUID `json:"id"`
-	EventID         uuid.UUID `json:"event_id"`
-	EventTeamID     uuid.UUID `json:"event_team_id"`
-	TeamChallengeID uuid.UUID `json:"team_challenge_id"`
-	UserID          uuid.UUID `json:"user_id"`
-	Answer          string    `json:"answer"`
-	Correct         bool      `json:"correct"`
-	ReceivedAt      time.Time `json:"received_at"`
-	CreatedAt       time.Time `json:"created_at"`
-	Practice        bool      `json:"practice"`
+	ID              uuid.UUID   `json:"id"`
+	EventID         uuid.UUID   `json:"event_id"`
+	EventTeamID     uuid.UUID   `json:"event_team_id"`
+	TeamChallengeID uuid.UUID   `json:"team_challenge_id"`
+	UserID          uuid.UUID   `json:"user_id"`
+	Answer          string      `json:"answer"`
+	Correct         bool        `json:"correct"`
+	ReceivedAt      time.Time   `json:"received_at"`
+	CreatedAt       time.Time   `json:"created_at"`
+	Practice        bool        `json:"practice"`
+	Ip              pgtype.Text `json:"ip"`
 }
 
 func (q *Queries) CreateChallengeAttempt(ctx context.Context, arg CreateChallengeAttemptParams) (ChallengeAttempt, error) {
@@ -85,6 +86,7 @@ func (q *Queries) CreateChallengeAttempt(ctx context.Context, arg CreateChalleng
 		arg.ReceivedAt,
 		arg.CreatedAt,
 		arg.Practice,
+		arg.Ip,
 	)
 	var i ChallengeAttempt
 	err := row.Scan(
@@ -98,6 +100,7 @@ func (q *Queries) CreateChallengeAttempt(ctx context.Context, arg CreateChalleng
 		&i.ReceivedAt,
 		&i.CreatedAt,
 		&i.Practice,
+		&i.Ip,
 	)
 	return i, err
 }

@@ -433,6 +433,10 @@ func TestSubmitChallenge_RecordsFirstCorrectSolve(t *testing.T) {
 	q.EXPECT().ListEventChallengePrerequisites(gomock.Any(), challengeID).Return(nil, nil)
 	expectAttemptWindows(q, eventID, teamID, challengeID, teamChallengeID, now, 4, 19)
 	q.EXPECT().CreateChallengeAttempt(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p postgres.CreateChallengeAttemptParams) (postgres.ChallengeAttempt, error) {
+		// A public client address is kept on the attempt; an internal one would be dropped.
+		if p.Ip.String != "203.0.113.7" || !p.Ip.Valid {
+			t.Errorf("attempt address = %+v, want 203.0.113.7", p.Ip)
+		}
 		return postgres.ChallengeAttempt{ID: p.ID, EventID: p.EventID, EventTeamID: p.EventTeamID, TeamChallengeID: p.TeamChallengeID, UserID: p.UserID, Answer: p.Answer, Correct: p.Correct, ReceivedAt: p.ReceivedAt, CreatedAt: p.CreatedAt}, nil
 	})
 	q.EXPECT().GetEffectiveTeamChallengeSolvedAt(gomock.Any(), teamChallengeID).Return(postgres.GetEffectiveTeamChallengeSolvedAtRow{Solved: false}, nil)
@@ -444,7 +448,7 @@ func TestSubmitChallenge_RecordsFirstCorrectSolve(t *testing.T) {
 	q.EXPECT().AdvanceEventResultRevision(gomock.Any(), gomock.Any()).Return(postgres.AdvanceEventResultRevisionRow{Revision: 1, UpdatedAt: now}, nil)
 	q.EXPECT().CreateEventResultChange(gomock.Any(), gomock.Any()).Return(postgres.EventResultChange{EventID: eventID, Revision: 1, Kind: "team_challenge_solved", CreatedAt: now}, nil)
 	q.EXPECT().CompleteRequestIdempotency(gomock.Any(), gomock.Any()).Return(int64(1), nil)
-	r, err := uc.SubmitChallenge(context.Background(), eventID, userID, challengeID, event.SubmitChallengeInput{Answer: "ICE{ok}", IdempotencyKey: key, ReceivedAt: now})
+	r, err := uc.SubmitChallenge(context.Background(), eventID, userID, challengeID, event.SubmitChallengeInput{Answer: "ICE{ok}", IdempotencyKey: key, ReceivedAt: now, ClientIP: "203.0.113.7"})
 	if err != nil || !r.Correct || !r.FirstSolve || !unit.saved {
 		t.Fatalf("submit=%+v err=%v saved=%v", r, err, unit.saved)
 	}

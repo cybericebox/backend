@@ -17,9 +17,11 @@ import (
 
 	"github.com/cybericebox/backend/internal/config"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/audit"
+	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/errjournal"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/response"
 	authModel "github.com/cybericebox/backend/internal/model/auth"
+	"github.com/cybericebox/backend/internal/model/clientip"
 	"github.com/cybericebox/backend/internal/model/rbac"
 	secondFactorModel "github.com/cybericebox/backend/internal/model/secondFactor"
 	adminAuditUseCase "github.com/cybericebox/backend/internal/useCase/adminAudit"
@@ -194,6 +196,7 @@ func (p *Protection) recordAudit(ctx *gin.Context, required rbac.Permission, sta
 	if err := p.useCase.RecordAdminAction(auditCtx, adminAuditUseCase.Entry{
 		ActorID: claims.UserID, Permission: string(required), Method: ctx.Request.Method,
 		Route: ctx.FullPath(), ResponseStatus: status, Target: target, Changes: audit.Changes(ctx),
+		IP: clientip.Public(clientaddr.FromRequest(ctx.Request)),
 	}); err != nil {
 		log.Warn().Err(err).Str("route", ctx.FullPath()).Msg("Failed to record admin audit action")
 	}

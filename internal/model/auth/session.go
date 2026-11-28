@@ -1,11 +1,11 @@
 package authModel
 
 import (
-	"net/netip"
-	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
+
+	"github.com/cybericebox/backend/internal/model/clientip"
 )
 
 // Session represents a session stored in the database.
@@ -24,24 +24,9 @@ type SessionMetadata struct {
 	IP string `json:"ip"`
 }
 
-// SessionIP is the address a session may keep and show: the client address in canonical form when it is a
-// public unicast address, else "". A private (10/8, 172.16/12, 192.168/16, fc00::/7), CGNAT (100.64/10),
-// loopback, link-local, unspecified or multicast address is the ingress, a pod or a NAT, not the client; it is
-// never stored nor sent. The caller passes clientaddr.FromRequest (the connection's peer, or CF-Connecting-IP only on a verified-certificate connection); anything that does not parse as a bare address is dropped too.
-func SessionIP(addr string) string {
-	ip, err := netip.ParseAddr(strings.TrimSpace(addr))
-	if err != nil || ip.Zone() != "" {
-		return ""
-	}
-	ip = ip.Unmap()
-	// 100.64.0.0/10 is the shared address space of carrier-grade NAT (RFC 6598); netip does not count it as private.
-	const cgnatBits = 10
-	cgnat := netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64, 0, 0}), cgnatBits)
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || cgnat.Contains(ip) {
-		return ""
-	}
-	return ip.String()
-}
+// SessionIP is the address a session may keep and show: the client address when it is public (clientip.Public),
+// else "".
+func SessionIP(addr string) string { return clientip.Public(addr) }
 
 // NewSession builds a fresh session with domain-owned defaults: the ID
 // (UUIDv7) and every timestamp are set here, not in the database — one source

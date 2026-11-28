@@ -79,6 +79,8 @@ func (u *AuthUseCase) SignInWithRecoveryCode(
 	meta authModel.SessionMetadata,
 ) (sessionCookie, safeRedirect string, err error) {
 	safeRedirect = u.resolveRedirect(redirect)
+	setAttemptUser, attemptDone := u.trackSignIn(attemptMethodRecoveryCode, meta)
+	defer func() { attemptDone(err) }()
 	account := normalizeEmail(emailAddr)
 	if wait := u.limits.signInAccount.Locked(account); wait > 0 {
 		return "", "", tooManyRequests(wait)
@@ -99,6 +101,9 @@ func (u *AuthUseCase) SignInWithRecoveryCode(
 	user, dbErr := u.users.GetByEmail(ctx, account)
 	if dbErr != nil && !repositoryTools.IsObjectNotFoundError(dbErr) {
 		return "", "", model.ErrPlatform.WithError(dbErr).WithMessage("Failed to get user by email").Err()
+	}
+	if dbErr == nil {
+		setAttemptUser(user.ID)
 	}
 	if repositoryTools.IsObjectNotFoundError(dbErr) || !user.HasPassword() {
 		// timing-safe: the same bcrypt work whether the account exists or has a password.

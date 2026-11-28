@@ -12,15 +12,16 @@ import (
 )
 
 type AdminAuditLog struct {
-	ID             uuid.UUID `json:"id"`
-	ActorID        uuid.UUID `json:"actor_id"`
-	Permission     string    `json:"permission"`
-	Method         string    `json:"method"`
-	Route          string    `json:"route"`
-	ResponseStatus int32     `json:"response_status"`
-	CreatedAt      time.Time `json:"created_at"`
-	Target         string    `json:"target"`
-	Changes        []byte    `json:"changes"`
+	ID             uuid.UUID   `json:"id"`
+	ActorID        uuid.UUID   `json:"actor_id"`
+	Permission     string      `json:"permission"`
+	Method         string      `json:"method"`
+	Route          string      `json:"route"`
+	ResponseStatus int32       `json:"response_status"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Target         string      `json:"target"`
+	Changes        []byte      `json:"changes"`
+	Ip             pgtype.Text `json:"ip"`
 }
 
 type AppSetting struct {
@@ -75,16 +76,17 @@ type BrainConnection struct {
 }
 
 type ChallengeAttempt struct {
-	ID              uuid.UUID `json:"id"`
-	EventID         uuid.UUID `json:"event_id"`
-	EventTeamID     uuid.UUID `json:"event_team_id"`
-	TeamChallengeID uuid.UUID `json:"team_challenge_id"`
-	UserID          uuid.UUID `json:"user_id"`
-	Answer          string    `json:"answer"`
-	Correct         bool      `json:"correct"`
-	ReceivedAt      time.Time `json:"received_at"`
-	CreatedAt       time.Time `json:"created_at"`
-	Practice        bool      `json:"practice"`
+	ID              uuid.UUID   `json:"id"`
+	EventID         uuid.UUID   `json:"event_id"`
+	EventTeamID     uuid.UUID   `json:"event_team_id"`
+	TeamChallengeID uuid.UUID   `json:"team_challenge_id"`
+	UserID          uuid.UUID   `json:"user_id"`
+	Answer          string      `json:"answer"`
+	Correct         bool        `json:"correct"`
+	ReceivedAt      time.Time   `json:"received_at"`
+	CreatedAt       time.Time   `json:"created_at"`
+	Practice        bool        `json:"practice"`
+	Ip              pgtype.Text `json:"ip"`
 }
 
 type ChallengeAttemptDecision struct {

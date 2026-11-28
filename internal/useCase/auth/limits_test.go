@@ -232,6 +232,7 @@ func TestSignIn_EvictsTheOldestSessionsOverTheCap(t *testing.T) {
 	hashed, _ := pw.Hash("Secret!1")
 	uid := uuid.Must(uuid.NewV7())
 	repo.EXPECT().GetUserByEmail(gomock.Any(), "a@b.test").Return(postgres.User{ID: uid, Role: "user", HashedPassword: pgtype.Text{String: hashed, Valid: true}}, nil)
+	repo.EXPECT().CreateSignInAttempt(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	now := time.Now()
 	fresh, mid, old1, old2 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	repo.EXPECT().CreateSession(gomock.Any(), gomock.Any()).Return(postgres.Session{ID: fresh, UserID: uid, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)

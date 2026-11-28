@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
 	authModel "github.com/cybericebox/backend/internal/model/auth"
@@ -37,6 +38,7 @@ type Queries interface {
 	ListActiveSessionRevocations(ctx context.Context) ([]postgres.SessionRevocation, error)
 	ListSessionRevocationsSince(ctx context.Context, revokedAt time.Time) ([]postgres.SessionRevocation, error)
 	DeleteExpiredSessionRevocations(ctx context.Context) (int64, error)
+	CreateSignInAttempt(ctx context.Context, arg postgres.CreateSignInAttemptParams) error
 }
 
 type Repository struct {
@@ -45,6 +47,19 @@ type Repository struct {
 
 func New(q Queries) *Repository {
 	return &Repository{q: q}
+}
+
+// RecordSignInAttempt logs one sign-in attempt, failed ones included. userID is Nil when no account matched; ip is
+// the client's public address or "".
+func (r *Repository) RecordSignInAttempt(ctx context.Context, userID uuid.UUID, method, outcome, ip string, at time.Time) error {
+	return r.q.CreateSignInAttempt(ctx, postgres.CreateSignInAttemptParams{
+		ID:        uuid.Must(uuid.NewV7()),
+		UserID:    uuid.NullUUID{UUID: userID, Valid: userID != uuid.Nil},
+		Method:    method,
+		Outcome:   outcome,
+		Ip:        pgtype.Text{String: ip, Valid: ip != ""},
+		CreatedAt: at,
+	})
 }
 
 // Touch moves a session's last_seen and idle deadline forward (the batched write; never backward).

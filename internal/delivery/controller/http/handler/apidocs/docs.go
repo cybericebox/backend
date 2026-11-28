@@ -30289,6 +30289,10 @@ const docTemplate = `{
                 "ID": {
                     "type": "string"
                 },
+                "IP": {
+                    "description": "IP is the client's public address, erased after 90 days; empty when none was kept. Platform admins only.",
+                    "type": "string"
+                },
                 "Method": {
                     "type": "string"
                 },
@@ -51293,6 +51297,13 @@ const docTemplate = `{
                 "ExportedAt": {
                     "type": "string"
                 },
+                "adminActionAddresses": {
+                    "description": "AdminActionAddresses are the addresses of the person's administrative actions of the last 90 days.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/userModel.ExportAdminActionAddress"
+                    }
+                },
                 "eventStaffRoles": {
                     "type": "array",
                     "items": {
@@ -51338,6 +51349,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/userModel.ExportSession"
                     }
                 },
+                "signInAttempts": {
+                    "description": "SignInAttempts are the person's sign-in attempts of the last 90 days with the address they came from.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/userModel.ExportSignInAttempt"
+                    }
+                },
                 "signInMethods": {
                     "description": "SignInMethods lists how the person can sign in: the kind, the name they gave it, and dates.",
                     "type": "array",
@@ -51350,6 +51368,23 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/userModel.ExportTableView"
                     }
+                }
+            }
+        },
+        "userModel.ExportAdminActionAddress": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "route": {
+                    "type": "string"
                 }
             }
         },
@@ -51387,6 +51422,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "eventName": {
+                    "type": "string"
+                },
+                "ip": {
                     "type": "string"
                 },
                 "practice": {
@@ -51569,6 +51607,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "userAgent": {
+                    "type": "string"
+                }
+            }
+        },
+        "userModel.ExportSignInAttempt": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "outcome": {
                     "type": "string"
                 }
             }
