@@ -8,7 +8,7 @@ import (
 
 // Error-code convention: see internal/model/auth/errors.go. Enforced by `mise run lint:errors`.
 //
-// SecondFactorObjectCode — next free detail code: 13.
+// SecondFactorObjectCode — next free detail code: 16.
 //
 //nolint:gochecknoglobals,mnd // the error registry: one var per code, parsed by tools/errorcatalog
 var (
@@ -57,4 +57,16 @@ var (
 	// multi-site: every gated route returns it.
 	ErrSecondFactorEnrolmentRequired = err.ErrForbidden.WithObjectCode(model.SecondFactorObjectCode).
 						WithMessage("Set up a passkey or an authenticator app to continue").WithDetailCode(12)
+	// ErrSecondFactorConfirmInvalid (category A, HTTP 400): the confirmation link is wrong, already used, belongs to
+	// another session or to a factor that was replaced. The client sends the person back to the enrolment.
+	ErrSecondFactorConfirmInvalid = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("This confirmation link is not valid").WithDetailCode(13)
+	// ErrSecondFactorConfirmExpired (HTTP 400): the link is older than SecondFactorConfirmTTL. The client offers a new
+	// link (POST /auth/second-factor/resend).
+	ErrSecondFactorConfirmExpired = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("This confirmation link has expired").WithDetailCode(14)
+	// ErrSecondFactorNoPending (HTTP 400): this session has no first factor waiting for the mailbox confirmation (never
+	// started, confirmed already, or started on another session). The client starts the enrolment again.
+	ErrSecondFactorNoPending = err.ErrInvalidData.WithObjectCode(model.SecondFactorObjectCode).
+					WithMessage("Nothing is waiting for confirmation").WithDetailCode(15)
 )

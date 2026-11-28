@@ -25,9 +25,61 @@ type secondFactorStatusResponse struct {
 	// EnrolmentRequired: the account (a platform super administrator) must set up a passkey or an authenticator app and
 	// has none; until then every other route answers 403 SECOND_FACTOR_ENROLMENT_REQUIRED.
 	EnrolmentRequired bool `json:"EnrolmentRequired"`
+	// HasPassword: the account has a password, so the enrolment asks for it (otherwise a recent sign-in counts).
+	HasPassword bool `json:"HasPassword"`
+	// Pending is the first factor of this session that waits for the confirmation from the mailbox; null when none.
+	Pending *pendingResponse `json:"Pending"`
 	// StepUpMethod and StepUpExpiresAt describe the last step-up of this session; null without one.
 	StepUpMethod    *string    `json:"StepUpMethod"`
 	StepUpExpiresAt *time.Time `json:"StepUpExpiresAt"`
+}
+
+// pendingResponse is a first factor that waits for the confirmation link mailed to the account (a super administrator).
+type pendingResponse struct {
+	// Kind is "totp" or "passkey".
+	Kind string `json:"Kind"`
+	// Email is the address the link went to, partly hidden.
+	Email string `json:"Email"`
+	// ExpiresAt is when the current link stops working (POST /auth/second-factor/resend sends a new one).
+	ExpiresAt time.Time `json:"ExpiresAt"`
+	// ResendAvailableAt is when a new link may be asked for; null when the limit of mails is used up.
+	ResendAvailableAt *time.Time `json:"ResendAvailableAt"`
+}
+
+func toPendingResponse(p *secondFactorModel.Pending) *pendingResponse {
+	if p == nil {
+		return nil
+	}
+	out := &pendingResponse{Kind: p.Kind, Email: p.Email, ExpiresAt: p.ExpiresAt}
+	if !p.ResendAvailableAt.IsZero() {
+		at := p.ResendAvailableAt
+		out.ResendAvailableAt = &at
+	}
+	return out
+}
+
+type totpFinishResponse struct {
+	// RecoveryCodes are shown this once; empty while the factor waits for the mailbox confirmation.
+	RecoveryCodes []string `json:"RecoveryCodes"`
+	// Pending is set when the authenticator is the first factor of a super administrator: it counts only after the
+	// link mailed to the account is followed (POST /auth/second-factor/confirm); null otherwise.
+	Pending *pendingResponse `json:"Pending"`
+}
+
+type secondFactorConfirmRequest struct {
+	// Token is the token of the link mailed to the account (the token query parameter of /confirm-second-factor/).
+	Token string `json:"Token"`
+}
+
+type secondFactorConfirmResponse struct {
+	// Kind is "totp" or "passkey": the factor that is now active.
+	Kind string `json:"Kind"`
+	// RecoveryCodes are shown this once.
+	RecoveryCodes []string `json:"RecoveryCodes"`
+}
+
+type secondFactorResendResponse struct {
+	Pending *pendingResponse `json:"Pending"`
 }
 
 type totpBeginResponse struct {
@@ -88,7 +140,7 @@ func (h *Handler) secondFactorStatus(ctx *gin.Context) {
 	out := secondFactorStatusResponse{
 		TOTPEnabled: st.TOTPEnabled, TOTPConfirmedAt: st.TOTPConfirmedAt, Passkeys: st.Passkeys,
 		RecoveryCodesLeft: st.RecoveryCodesLeft, HasSecondFactor: st.HasSecondFactor,
-		EnrolmentRequired: st.EnrolmentRequired,
+		EnrolmentRequired: st.EnrolmentRequired, HasPassword: st.HasPassword, Pending: toPendingResponse(st.Pending),
 	}
 	if st.StepUp != nil && st.StepUp.Fresh(time.Now(), secondFactorModel.StepUpWindow) {
 		method, expires := string(st.StepUp.Method), st.StepUp.At.Add(secondFactorModel.StepUpWindow)
@@ -130,7 +182,8 @@ func (h *Handler) totpBegin(ctx *gin.Context) {
 // @Accept   json
 // @Produce  json
 // @Param    body  body      totpFinishRequest  true  "the first code of the app"
-// @Success  200  {object}  response.Response{data=recoveryCodesResponse}
+// @Description  For a platform super administrator the first factor is held instead (Pending, no codes) until the link mailed to the account is followed.
+// @Success  200  {object}  response.Response{data=totpFinishResponse}
 // @Failure  400  {object}  response.Response
 // @Failure  429  {object}  response.Response
 // @Router   /auth/totp/finish [post]
@@ -141,7 +194,7 @@ func (h *Handler) totpFinish(ctx *gin.Context) {
 		response.AbortWithBadRequest(ctx, err)
 		return
 	}
-	codes, err := h.useCase.FinishTOTPEnrolment(ctx.Request.Context(), claims.UserID, req.Code)
+	codes, pending, err := h.useCase.FinishTOTPEnrolment(ctx.Request.Context(), claims.UserID, req.Code)
 	if err != nil {
 		response.AbortWithError(ctx, err)
 		return
@@ -151,7 +204,57 @@ func (h *Handler) totpFinish(ctx *gin.Context) {
 	}
 	audit.SetTarget(ctx, "totp:"+claims.UserID.String())
 	noStore(ctx)
-	response.AbortWithData(ctx, recoveryCodesResponse{RecoveryCodes: codes})
+	response.AbortWithData(ctx, totpFinishResponse{RecoveryCodes: codes, Pending: toPendingResponse(pending)})
+}
+
+// secondFactorConfirm godoc
+// @Summary  Confirm the first second factor with the link mailed to the account (super administrator)
+// @Tags     auth
+// @Accept   json
+// @Produce  json
+// @Description  Works once, on the session that started the enrolment, within 15 minutes of the mail. Activates the factor and issues the 10 recovery codes, shown once. Errors: SECOND_FACTOR 13 (link not valid), 14 (link expired, ask POST /auth/second-factor/resend), 5 (authenticator setup replaced, start again).
+// @Param    body  body      secondFactorConfirmRequest  true  "the token of the link"
+// @Success  200  {object}  response.Response{data=secondFactorConfirmResponse}
+// @Failure  400  {object}  response.Response
+// @Router   /auth/second-factor/confirm [post]
+func (h *Handler) secondFactorConfirm(ctx *gin.Context) {
+	claims, _ := rbac.CurrentUserSessionFromContext(ctx.Request.Context())
+	var req secondFactorConfirmRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.AbortWithBadRequest(ctx, err)
+		return
+	}
+	confirmed, err := h.useCase.ConfirmSecondFactor(ctx.Request.Context(), claims.UserID, req.Token)
+	if err != nil {
+		response.AbortWithError(ctx, err)
+		return
+	}
+	codes := confirmed.RecoveryCodes
+	if codes == nil {
+		codes = []string{}
+	}
+	audit.SetTarget(ctx, "second-factor:"+claims.UserID.String())
+	noStore(ctx)
+	response.AbortWithData(ctx, secondFactorConfirmResponse{Kind: confirmed.Kind, RecoveryCodes: codes})
+}
+
+// secondFactorResend godoc
+// @Summary  Mail a new confirmation link for the pending first factor (the old link stops working)
+// @Tags     auth
+// @Produce  json
+// @Description  At least 1 minute between two mails and at most 5 mails per pending factor (429 with RetryAfterSeconds). 400 SECOND_FACTOR 15 when this session has nothing pending.
+// @Success  200  {object}  response.Response{data=secondFactorResendResponse}
+// @Failure  400  {object}  response.Response
+// @Failure  429  {object}  response.Response
+// @Router   /auth/second-factor/resend [post]
+func (h *Handler) secondFactorResend(ctx *gin.Context) {
+	claims, _ := rbac.CurrentUserSessionFromContext(ctx.Request.Context())
+	pending, err := h.useCase.ResendSecondFactorConfirmation(ctx.Request.Context(), claims.UserID)
+	if err != nil {
+		response.AbortWithError(ctx, err)
+		return
+	}
+	response.AbortWithData(ctx, secondFactorResendResponse{Pending: toPendingResponse(pending)})
 }
 
 // removeTOTP godoc

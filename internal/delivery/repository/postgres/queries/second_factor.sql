@@ -163,3 +163,49 @@ WHERE id = $1;
 -- name: InsertFactorJournal :exec
 INSERT INTO factor_journal (user_id, action, at, reason)
 VALUES (sqlc.arg(user_id), sqlc.arg(action), sqlc.arg(at), sqlc.arg(reason));
+
+-- name: PutSecondFactorPending :exec
+-- Holds the first factor of the person for the confirmation from the mailbox, replacing an older one.
+INSERT INTO second_factor_pending (user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at, sends)
+VALUES (sqlc.arg(user_id), sqlc.arg(session_id), sqlc.arg(kind), sqlc.arg(payload), sqlc.arg(token_hash), sqlc.arg(now), sqlc.arg(expires_at), sqlc.arg(now), 1)
+ON CONFLICT (user_id) DO UPDATE
+    SET session_id   = EXCLUDED.session_id,
+        kind         = EXCLUDED.kind,
+        payload      = EXCLUDED.payload,
+        token_hash   = EXCLUDED.token_hash,
+        created_at   = EXCLUDED.created_at,
+        expires_at   = EXCLUDED.expires_at,
+        last_sent_at = EXCLUDED.last_sent_at,
+        sends        = 1;
+
+-- name: GetSecondFactorPending :one
+SELECT *
+FROM second_factor_pending
+WHERE user_id = $1;
+
+-- name: ClaimSecondFactorPending :one
+-- Takes the pending factor for good (single use): only for the session and the token it was made for, and while it lives.
+DELETE
+FROM second_factor_pending
+WHERE user_id = sqlc.arg(user_id)
+  AND session_id = sqlc.arg(session_id)
+  AND token_hash = sqlc.arg(token_hash)
+  AND expires_at > sqlc.arg(now)
+RETURNING *;
+
+-- name: RenewSecondFactorPending :execrows
+-- A new link for the same pending factor: a new token, a new lifetime, one more mail counted.
+UPDATE second_factor_pending
+SET token_hash   = sqlc.arg(token_hash),
+    expires_at   = sqlc.arg(expires_at),
+    last_sent_at = sqlc.arg(now),
+    sends        = sends + 1
+WHERE user_id = sqlc.arg(user_id)
+  AND session_id = sqlc.arg(session_id)
+  AND last_sent_at <= sqlc.arg(sent_not_after)
+  AND sends < sqlc.arg(max_sends)::integer;
+
+-- name: DeleteSecondFactorPending :exec
+DELETE
+FROM second_factor_pending
+WHERE user_id = $1;

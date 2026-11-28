@@ -46,6 +46,9 @@ type passkeyRegistrationFinishRequest struct {
 type passkeyRegistrationResponse struct {
 	passkeyResponse
 	RecoveryCodes []string `json:"RecoveryCodes,omitempty"`
+	// Pending is set instead of RecoveryCodes when the passkey is the first factor of a super administrator: it is
+	// stored only after the link mailed to the account is followed (POST /auth/second-factor/confirm).
+	Pending *pendingResponse `json:"Pending,omitempty"`
 }
 
 type passkeyResponse struct {
@@ -183,7 +186,7 @@ func (h *Handler) passkeyRegistrationBegin(ctx *gin.Context) {
 // @Accept   json
 // @Produce  json
 // @Param    body  body      passkeyRegistrationFinishRequest  true  "ceremony, name and attestation"
-// @Description  As the first second factor of the account it also returns RecoveryCodes (10 one-time codes, shown once).
+// @Description  As the first second factor of the account it also returns RecoveryCodes (10 one-time codes, shown once). For a platform super administrator the first factor is held instead (Pending) until the link mailed to the account is followed.
 // @Success  200  {object}  response.Response{data=passkeyRegistrationResponse}
 // @Failure  400  {object}  response.Response
 // @Router   /auth/passkeys/registration/finish [post]
@@ -194,7 +197,7 @@ func (h *Handler) passkeyRegistrationFinish(ctx *gin.Context) {
 		response.AbortWithBadRequest(ctx, err)
 		return
 	}
-	created, codes, err := h.useCase.FinishPasskeyRegistration(
+	created, codes, pending, err := h.useCase.FinishPasskeyRegistration(
 		ctx.Request.Context(), claims.UserID, req.CeremonyID, req.Name, req.Credential,
 	)
 	if err != nil {
@@ -202,7 +205,7 @@ func (h *Handler) passkeyRegistrationFinish(ctx *gin.Context) {
 		return
 	}
 	audit.SetTarget(ctx, "passkey:"+created.ID.String())
-	out := passkeyRegistrationResponse{passkeyResponse: toPasskeyResponse(created), RecoveryCodes: codes}
+	out := passkeyRegistrationResponse{passkeyResponse: toPasskeyResponse(created), RecoveryCodes: codes, Pending: toPendingResponse(pending)}
 	if len(codes) > 0 {
 		noStore(ctx)
 	}

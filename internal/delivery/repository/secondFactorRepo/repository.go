@@ -25,6 +25,11 @@ type Queries interface {
 	ClearUserStepUps(ctx context.Context, userID uuid.UUID) (int64, error)
 	LockUserForFactorChange(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	InsertFactorJournal(ctx context.Context, arg postgres.InsertFactorJournalParams) error
+	PutSecondFactorPending(ctx context.Context, arg postgres.PutSecondFactorPendingParams) error
+	GetSecondFactorPending(ctx context.Context, userID uuid.UUID) (postgres.SecondFactorPending, error)
+	ClaimSecondFactorPending(ctx context.Context, arg postgres.ClaimSecondFactorPendingParams) (postgres.SecondFactorPending, error)
+	RenewSecondFactorPending(ctx context.Context, arg postgres.RenewSecondFactorPendingParams) (int64, error)
+	DeleteSecondFactorPending(ctx context.Context, userID uuid.UUID) error
 	UserTOTPExists(ctx context.Context) (bool, error)
 	DeleteUserTOTP(ctx context.Context, arg postgres.DeleteUserTOTPParams) (int64, error)
 	ReplaceUserRecoveryCodes(ctx context.Context, arg postgres.ReplaceUserRecoveryCodesParams) (int64, error)
@@ -214,4 +219,71 @@ func (r *Repository) StepUp(ctx context.Context, sessionID uuid.UUID) (secondFac
 		return secondFactorModel.StepUp{}, err
 	}
 	return secondFactorModel.StepUp{At: row.StepUpAt.Time, Method: secondFactorModel.Method(row.StepUpMethod.String)}, nil
+}
+
+// Pending is a first factor that waits for the confirmation from the mailbox of the account.
+type Pending struct {
+	UserID, SessionID uuid.UUID
+	// Kind is secondFactorModel.PendingTOTP or PendingPasskey; Payload is what the confirmation applies.
+	Kind                             string
+	Payload                          []byte
+	TokenHash                        string
+	CreatedAt, ExpiresAt, LastSentAt time.Time
+	Sends                            int
+}
+
+func pendingOf(row postgres.SecondFactorPending) Pending {
+	return Pending{
+		UserID: row.UserID, SessionID: row.SessionID, Kind: row.Kind, Payload: row.Payload, TokenHash: row.TokenHash,
+		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, LastSentAt: row.LastSentAt, Sends: int(row.Sends),
+	}
+}
+
+// PutPending holds the first factor of the person, replacing an older one; the first mail is counted.
+func (r *Repository) PutPending(ctx context.Context, p Pending, now time.Time) error {
+	return r.q.PutSecondFactorPending(ctx, postgres.PutSecondFactorPendingParams{
+		UserID: p.UserID, SessionID: p.SessionID, Kind: p.Kind, Payload: p.Payload, TokenHash: p.TokenHash,
+		Now: now, ExpiresAt: p.ExpiresAt,
+	})
+}
+
+// GetPending returns the pending factor of the person; found is false when there is none.
+func (r *Repository) GetPending(ctx context.Context, userID uuid.UUID) (p Pending, found bool, err error) {
+	row, err := r.q.GetSecondFactorPending(ctx, userID)
+	if repositoryTools.IsObjectNotFoundError(err) {
+		return Pending{}, false, nil
+	}
+	if err != nil {
+		return Pending{}, false, err
+	}
+	return pendingOf(row), true, nil
+}
+
+// ClaimPending takes the pending factor for good; found is false for another session, another token or an expired one.
+func (r *Repository) ClaimPending(ctx context.Context, userID, sessionID uuid.UUID, tokenHash string, now time.Time) (p Pending, found bool, err error) {
+	row, err := r.q.ClaimSecondFactorPending(ctx, postgres.ClaimSecondFactorPendingParams{
+		UserID: userID, SessionID: sessionID, TokenHash: tokenHash, Now: now,
+	})
+	if repositoryTools.IsObjectNotFoundError(err) {
+		return Pending{}, false, nil
+	}
+	if err != nil {
+		return Pending{}, false, err
+	}
+	return pendingOf(row), true, nil
+}
+
+// RenewPending gives the pending factor a new token and lifetime (a resent mail); false when it is gone, the last mail
+// is newer than sentNotAfter or maxSends mails went already.
+func (r *Repository) RenewPending(ctx context.Context, userID, sessionID uuid.UUID, tokenHash string, expiresAt, now, sentNotAfter time.Time, maxSends int) (bool, error) {
+	n, err := r.q.RenewSecondFactorPending(ctx, postgres.RenewSecondFactorPendingParams{
+		UserID: userID, SessionID: sessionID, TokenHash: tokenHash, ExpiresAt: expiresAt, Now: now,
+		SentNotAfter: sentNotAfter, MaxSends: int32(maxSends), //nolint:gosec // a small constant
+	})
+	return n == 1, err
+}
+
+// DeletePending drops the pending factor of the person, if any.
+func (r *Repository) DeletePending(ctx context.Context, userID uuid.UUID) error {
+	return r.q.DeleteSecondFactorPending(ctx, userID)
 }

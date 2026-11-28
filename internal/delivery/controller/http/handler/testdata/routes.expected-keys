@@ -96,6 +96,8 @@ POST   /api/auth/password/reset | keys: - @ public | data: - | A.3 #37
 POST   /api/auth/password/reset-request | keys: - @ public | data: - | A.3 #38
 POST   /api/auth/recovery-codes | keys: self @ self | data: - | A.3 #N28
 GET    /api/auth/second-factor | keys: self @ self | data: - | A.3 #N33
+POST   /api/auth/second-factor/confirm | keys: self @ self | data: - | not in A.3; override: owner decision 2026-11-28 option A: the first second factor of a super administrator is confirmed from the mailbox of the account
+POST   /api/auth/second-factor/resend | keys: self @ self | data: - | not in A.3; override: owner decision 2026-11-28 option A: the first second factor of a super administrator is confirmed from the mailbox of the account
 DELETE /api/auth/sessions | keys: self @ self | data: - | A.3 #39
 GET    /api/auth/sessions | keys: self @ self | data: - | A.3 #40
 DELETE /api/auth/sessions/:id | keys: self @ self | data: - | A.3 #41

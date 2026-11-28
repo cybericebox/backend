@@ -35,6 +35,8 @@ func enrolmentRun(t *testing.T, role rbac.Role, pending bool, method, path strin
 	api.GET("auth/second-factor", p.RequirePermission(perm), ok)
 	api.GET("auth/me", p.RequirePermission(perm), ok)
 	api.POST("auth/totp/begin", p.RequirePermission(perm), ok)
+	api.POST("auth/second-factor/confirm", p.RequirePermission(perm), ok)
+	api.POST("auth/second-factor/resend", p.RequirePermission(perm), ok)
 	api.POST("auth/passkeys/registration/finish", p.RequirePermission(perm), ok)
 	api.POST("auth/sign-out", p.RequirePermission(perm), ok)
 	api.DELETE("auth/totp", p.RequirePermission(perm), ok)
@@ -51,6 +53,8 @@ func TestEnrolmentGate_SuperAdminWithoutFactorCanOnlyEnrol(t *testing.T) {
 		{http.MethodGet, "/api/auth/second-factor"},
 		{http.MethodGet, "/api/auth/me"},
 		{http.MethodPost, "/api/auth/totp/begin"},
+		{http.MethodPost, "/api/auth/second-factor/confirm"},
+		{http.MethodPost, "/api/auth/second-factor/resend"},
 		{http.MethodPost, "/api/auth/passkeys/registration/finish"},
 		{http.MethodPost, "/api/auth/sign-out"},
 	} {

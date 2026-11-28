@@ -75,10 +75,13 @@ func (j *journalStub) actions() []secondFactorModel.JournalAction {
 type mailSpy struct {
 	last   notificationTypes.NotificationPayload
 	forced []notificationTypes.NotificationChannel
+	// all is every notice in order.
+	all []notificationTypes.NotificationPayload
 }
 
 func (m *mailSpy) Notify(_ context.Context, _ uuid.UUID, n notificationTypes.NotificationPayload, opts ...dispatchModel.NotifyOption) error {
 	m.last, m.forced = n, dispatchModel.ApplyNotifyOptions(opts).OverrideChannels
+	m.all = append(m.all, n)
 	return nil
 }
 
@@ -162,8 +165,12 @@ func (e *factorEnv) enrol(ctx context.Context, pass string) (auth.TOTPEnrolment,
 	e.t.Helper()
 	enrolment, err := e.uc.BeginTOTPEnrolment(ctx, e.userID, pass)
 	require.NoError(e.t, err)
-	codes, err := e.uc.FinishTOTPEnrolment(ctx, e.userID, code(e.t, enrolment, 0))
+	codes, pending, err := e.uc.FinishTOTPEnrolment(ctx, e.userID, code(e.t, enrolment, 0))
 	require.NoError(e.t, err)
+	if pending != nil {
+		// The first factor of a super administrator: followed from the mailbox, as the person does.
+		codes = e.followMailedLink(ctx).RecoveryCodes
+	}
 	return enrolment, codes
 }
 
@@ -190,8 +197,11 @@ func (e *factorEnv) addPasskey(ctx context.Context) (*softAuthenticator, uuid.UU
 	a.userHandle = e.userID.Bytes()
 	reg, err := e.uc.BeginPasskeyRegistration(ctx, e.userID, factorPass)
 	require.NoError(e.t, err)
-	key, _, err := e.uc.FinishPasskeyRegistration(ctx, e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
+	key, _, pending, err := e.uc.FinishPasskeyRegistration(ctx, e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
 	require.NoError(e.t, err)
+	if pending != nil {
+		e.followMailedLink(ctx)
+	}
 	return a, key.ID
 }
 
@@ -225,10 +235,10 @@ func TestTOTPEnrolmentIsConfirmedByTheFirstCodeAndIssuesRecoveryCodes(t *testing
 	require.NoError(t, err)
 	require.False(t, status.HasSecondFactor, "an unconfirmed setup is no factor")
 
-	_, err = e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 5))
+	_, _, err = e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 5))
 	wantErr(t, err, secondFactorModel.ErrTOTPInvalidCode)
 
-	codes, err := e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
+	codes, _, err := e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
 	require.NoError(t, err)
 	require.Len(t, codes, secondFactorModel.RecoveryCodeCount)
 
@@ -336,7 +346,7 @@ func TestAFurtherAuthenticatorNeedsAStepUpAndIssuesNoCodes(t *testing.T) {
 	require.NoError(t, e.passkeyStepUp(a))
 	enrolment, err := e.uc.BeginTOTPEnrolment(e.ctx(), e.userID, "")
 	require.NoError(t, err)
-	codes, err := e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
+	codes, _, err := e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
 	require.NoError(t, err)
 	require.Empty(t, codes, "not the first factor: no new codes")
 }
@@ -513,7 +523,7 @@ func TestTheLastPasskeyOfAKeyHolderIsKept(t *testing.T) {
 
 	enrolment, err := e.uc.BeginTOTPEnrolment(e.ctx(), e.userID, "") // the passkey step-up confirms the second factor
 	require.NoError(t, err)
-	_, err = e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
+	_, _, err = e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
 	require.NoError(t, err)
 	require.NoError(t, e.totpStepUp(enrolment, 1))
 	require.NoError(t, e.uc.RemovePasskey(e.ctx(), e.userID, key, factorPass))
@@ -527,7 +537,7 @@ func TestTwoConcurrentRemovalsKeepTheLastFactor(t *testing.T) {
 	require.NoError(t, e.passkeyStepUp(a))
 	enrolment, err := e.uc.BeginTOTPEnrolment(e.ctx(), e.userID, "")
 	require.NoError(t, err)
-	_, err = e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
+	_, _, err = e.uc.FinishTOTPEnrolment(e.ctx(), e.userID, code(t, enrolment, 0))
 	require.NoError(t, err)
 	require.NoError(t, e.totpStepUp(enrolment, 1))
 	e.keys.set(true)
@@ -650,4 +660,22 @@ SET last_failure_at = now() - interval '15 minutes', locked_until = now() - inte
 		wantErr(t, e.totpStepUp(enrolment, 4), secondFactorModel.ErrStepUpFailed)
 		require.Greater(t, lockSecs(), (14 * time.Minute).Seconds(), "still the longest lock, never back to one minute")
 	}
+}
+
+// mailedToken is the token of the confirmation link in the last mail the spy saw.
+func (e *factorEnv) mailedToken() string {
+	e.t.Helper()
+	payload, ok := e.mail.last.(notificationPayloads.SecondFactorConfirmationPayload)
+	require.True(e.t, ok, "the last mail is the confirmation link, got %T", e.mail.last)
+	_, token, found := strings.Cut(payload.ConfirmURL, "token=")
+	require.True(e.t, found, payload.ConfirmURL)
+	return token
+}
+
+// followMailedLink applies the link of the last confirmation mail on the session of ctx.
+func (e *factorEnv) followMailedLink(ctx context.Context) auth.ConfirmedFactor {
+	e.t.Helper()
+	confirmed, err := e.uc.ConfirmSecondFactor(ctx, e.userID, e.mailedToken())
+	require.NoError(e.t, err)
+	return confirmed
 }

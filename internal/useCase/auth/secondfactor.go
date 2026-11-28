@@ -393,50 +393,60 @@ func (u *AuthUseCase) refundTOTPAttempt(ctx context.Context, userID uuid.UUID) {
 // account it also issues the recovery codes (shown once, replacing any older set); a further factor leaves the codes
 // as they are (POST /auth/recovery-codes makes new ones) and returns none. An account that already has a factor needs
 // a step-up made with it here too, not only at the start.
-func (u *AuthUseCase) FinishTOTPEnrolment(ctx context.Context, userID uuid.UUID, code string) ([]string, error) {
+func (u *AuthUseCase) FinishTOTPEnrolment(ctx context.Context, userID uuid.UUID, code string) ([]string, *secondFactorModel.Pending, error) {
 	if err := u.requireFactorCipher(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := currentSession(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	has, err := u.HasSecondFactor(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if has {
 		if err = u.requireFactorChangeStepUp(ctx, userID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	t, found, err := u.factors.GetTOTP(ctx, userID)
 	if err != nil {
-		return nil, model.ErrPlatform.WithError(err).WithMessage("Failed to read the authenticator").Err()
+		return nil, nil, model.ErrPlatform.WithError(err).WithMessage("Failed to read the authenticator").Err()
 	}
 	switch {
 	case !found:
-		return nil, secondFactorModel.ErrTOTPEnrolmentExpired.Err()
+		return nil, nil, secondFactorModel.ErrTOTPEnrolmentExpired.Err()
 	case t.ConfirmedAt != nil:
-		return nil, secondFactorModel.ErrTOTPAlreadyEnabled.Err()
+		return nil, nil, secondFactorModel.ErrTOTPAlreadyEnabled.Err()
 	case time.Since(t.CreatedAt) > secondFactorModel.TOTPEnrolmentTTL:
-		return nil, secondFactorModel.ErrTOTPEnrolmentExpired.WithError(errors.New("totp setup is too old")).Err()
+		return nil, nil, secondFactorModel.ErrTOTPEnrolmentExpired.WithError(errors.New("totp setup is too old")).Err()
 	}
 	secretB32, err := u.openTOTP(userID, t)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = u.reserveTOTPAttempt(ctx, userID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	now := time.Now()
 	step, ok := totp.Default.Match(secretB32, code, now, secondFactorModel.TOTPSkew, 0)
 	if !ok {
-		return nil, secondFactorModel.ErrTOTPInvalidCode.Err()
+		return nil, nil, secondFactorModel.ErrTOTPInvalidCode.Err()
 	}
 	var codes []string
+	var pendingToken string
 	err = u.inFactorChange(ctx, userID, func(ctx context.Context, tx factorTx) error {
 		n, cErr := countFactors(ctx, tx.factors, userID)
 		if cErr != nil {
+			return cErr
+		}
+		pending, cErr := u.needsMailboxConfirmation(ctx, userID, n)
+		if cErr != nil {
+			return cErr
+		}
+		if pending {
+			// The first factor of a super administrator waits for the confirmation from the mailbox.
+			pendingToken, cErr = u.holdFirstFactor(ctx, tx, userID, secondFactorModel.PendingTOTP, pendingTOTPPayload{Sealed: t.SealedSecret, Step: step})
 			return cErr
 		}
 		confirmed, cErr := tx.factors.Confirm(ctx, userID, t.SealedSecret, step, now)
@@ -454,10 +464,16 @@ func (u *AuthUseCase) FinishTOTPEnrolment(ctx context.Context, userID uuid.UUID,
 		return afterFactorChange(ctx, tx, userID)
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if pendingToken != "" {
+		u.refundTOTPAttempt(ctx, userID) // the code was right: no guess to count
+		view, hErr := u.mailPending(ctx, userID, pendingToken)
+		return nil, view, hErr
 	}
 	u.journal(ctx, secondFactorModel.ActionTOTPEnrolled, userID, "")
-	return codes, nil
+	u.noticeFactorChange(ctx, userID, factorAdded)
+	return codes, nil, nil
 }
 
 // RemoveTOTP removes the authenticator app. It needs a fresh step-up made with a factor (or a recovery code) and is
@@ -490,6 +506,7 @@ func (u *AuthUseCase) RemoveTOTP(ctx context.Context, userID uuid.UUID) error {
 		return err
 	}
 	u.journal(ctx, secondFactorModel.ActionTOTPRemoved, userID, "")
+	u.noticeFactorChange(ctx, userID, factorRemoved)
 	return nil
 }
 
@@ -570,6 +587,16 @@ func (u *AuthUseCase) SecondFactorStatus(ctx context.Context, userID uuid.UUID) 
 		return st, model.ErrPlatform.WithError(err).WithMessage("Failed to count recovery codes").Err()
 	}
 	st.HasSecondFactor = st.TOTPEnabled || st.Passkeys > 0
+	user, err := u.users.GetByID(ctx, userID)
+	if err != nil {
+		return st, model.ErrPlatform.WithError(err).WithMessage("Failed to get user").Err()
+	}
+	st.HasPassword = user.HasPassword()
+	if pending, found, pErr := u.pendingOfSession(ctx, userID); pErr == nil && found {
+		if st.Pending, err = u.pendingView(ctx, userID, pending); err != nil {
+			return st, err
+		}
+	}
 	if !st.HasSecondFactor {
 		if claims, ok := rbac.CurrentUserSessionFromContext(ctx); ok {
 			st.EnrolmentRequired = claims.Role == rbac.RoleSuperAdmin

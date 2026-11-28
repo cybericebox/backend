@@ -352,6 +352,8 @@ var enrolmentRoutes = map[string]bool{
 	"POST /auth/passkeys/registration/finish": true,
 	"POST /auth/totp/begin":                   true,
 	"POST /auth/totp/finish":                  true,
+	"POST /auth/second-factor/confirm":        true,
+	"POST /auth/second-factor/resend":         true,
 	"POST /auth/sign-out":                     true,
 }
 

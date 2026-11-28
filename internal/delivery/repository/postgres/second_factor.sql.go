@@ -13,6 +13,46 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimSecondFactorPending = `-- name: ClaimSecondFactorPending :one
+DELETE
+FROM second_factor_pending
+WHERE user_id = $1
+  AND session_id = $2
+  AND token_hash = $3
+  AND expires_at > $4
+RETURNING user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at, sends
+`
+
+type ClaimSecondFactorPendingParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID uuid.UUID `json:"session_id"`
+	TokenHash string    `json:"token_hash"`
+	Now       time.Time `json:"now"`
+}
+
+// Takes the pending factor for good (single use): only for the session and the token it was made for, and while it lives.
+func (q *Queries) ClaimSecondFactorPending(ctx context.Context, arg ClaimSecondFactorPendingParams) (SecondFactorPending, error) {
+	row := q.db.QueryRow(ctx, claimSecondFactorPending,
+		arg.UserID,
+		arg.SessionID,
+		arg.TokenHash,
+		arg.Now,
+	)
+	var i SecondFactorPending
+	err := row.Scan(
+		&i.UserID,
+		&i.SessionID,
+		&i.Kind,
+		&i.Payload,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastSentAt,
+		&i.Sends,
+	)
+	return i, err
+}
+
 const clearUserStepUps = `-- name: ClearUserStepUps :execrows
 UPDATE sessions
 SET step_up_at     = NULL,
@@ -93,6 +133,17 @@ func (q *Queries) CountUserFactorPasskeys(ctx context.Context, userID uuid.UUID)
 	return count, err
 }
 
+const deleteSecondFactorPending = `-- name: DeleteSecondFactorPending :exec
+DELETE
+FROM second_factor_pending
+WHERE user_id = $1
+`
+
+func (q *Queries) DeleteSecondFactorPending(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSecondFactorPending, userID)
+	return err
+}
+
 const deleteUserRecoveryCodes = `-- name: DeleteUserRecoveryCodes :execrows
 DELETE
 FROM user_recovery_codes
@@ -125,6 +176,29 @@ func (q *Queries) DeleteUserTOTP(ctx context.Context, arg DeleteUserTOTPParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getSecondFactorPending = `-- name: GetSecondFactorPending :one
+SELECT user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at, sends
+FROM second_factor_pending
+WHERE user_id = $1
+`
+
+func (q *Queries) GetSecondFactorPending(ctx context.Context, userID uuid.UUID) (SecondFactorPending, error) {
+	row := q.db.QueryRow(ctx, getSecondFactorPending, userID)
+	var i SecondFactorPending
+	err := row.Scan(
+		&i.UserID,
+		&i.SessionID,
+		&i.Kind,
+		&i.Payload,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastSentAt,
+		&i.Sends,
+	)
+	return i, err
 }
 
 const getSessionStepUp = `-- name: GetSessionStepUp :one
@@ -204,6 +278,44 @@ func (q *Queries) LockUserForFactorChange(ctx context.Context, id uuid.UUID) (uu
 	return id_2, err
 }
 
+const putSecondFactorPending = `-- name: PutSecondFactorPending :exec
+INSERT INTO second_factor_pending (user_id, session_id, kind, payload, token_hash, created_at, expires_at, last_sent_at, sends)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $6, 1)
+ON CONFLICT (user_id) DO UPDATE
+    SET session_id   = EXCLUDED.session_id,
+        kind         = EXCLUDED.kind,
+        payload      = EXCLUDED.payload,
+        token_hash   = EXCLUDED.token_hash,
+        created_at   = EXCLUDED.created_at,
+        expires_at   = EXCLUDED.expires_at,
+        last_sent_at = EXCLUDED.last_sent_at,
+        sends        = 1
+`
+
+type PutSecondFactorPendingParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID uuid.UUID `json:"session_id"`
+	Kind      string    `json:"kind"`
+	Payload   []byte    `json:"payload"`
+	TokenHash string    `json:"token_hash"`
+	Now       time.Time `json:"now"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Holds the first factor of the person for the confirmation from the mailbox, replacing an older one.
+func (q *Queries) PutSecondFactorPending(ctx context.Context, arg PutSecondFactorPendingParams) error {
+	_, err := q.db.Exec(ctx, putSecondFactorPending,
+		arg.UserID,
+		arg.SessionID,
+		arg.Kind,
+		arg.Payload,
+		arg.TokenHash,
+		arg.Now,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const refundUserTOTPAttempt = `-- name: RefundUserTOTPAttempt :exec
 UPDATE user_totp
 SET failures     = GREATEST(failures - 1, 0),
@@ -220,6 +332,45 @@ type RefundUserTOTPAttemptParams struct {
 func (q *Queries) RefundUserTOTPAttempt(ctx context.Context, arg RefundUserTOTPAttemptParams) error {
 	_, err := q.db.Exec(ctx, refundUserTOTPAttempt, arg.MaxFailures, arg.UserID)
 	return err
+}
+
+const renewSecondFactorPending = `-- name: RenewSecondFactorPending :execrows
+UPDATE second_factor_pending
+SET token_hash   = $1,
+    expires_at   = $2,
+    last_sent_at = $3,
+    sends        = sends + 1
+WHERE user_id = $4
+  AND session_id = $5
+  AND last_sent_at <= $6
+  AND sends < $7::integer
+`
+
+type RenewSecondFactorPendingParams struct {
+	TokenHash    string    `json:"token_hash"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	Now          time.Time `json:"now"`
+	UserID       uuid.UUID `json:"user_id"`
+	SessionID    uuid.UUID `json:"session_id"`
+	SentNotAfter time.Time `json:"sent_not_after"`
+	MaxSends     int32     `json:"max_sends"`
+}
+
+// A new link for the same pending factor: a new token, a new lifetime, one more mail counted.
+func (q *Queries) RenewSecondFactorPending(ctx context.Context, arg RenewSecondFactorPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewSecondFactorPending,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.Now,
+		arg.UserID,
+		arg.SessionID,
+		arg.SentNotAfter,
+		arg.MaxSends,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const replaceUserRecoveryCodes = `-- name: ReplaceUserRecoveryCodes :execrows

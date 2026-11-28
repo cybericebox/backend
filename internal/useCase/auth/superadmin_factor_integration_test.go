@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 	"github.com/cybericebox/backend/internal/config"
 	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
 	"github.com/cybericebox/backend/internal/delivery/repository/secondFactorRepo"
+	"github.com/cybericebox/backend/internal/delivery/repository/sessionRepo"
+	authModel "github.com/cybericebox/backend/internal/model/auth"
+	notificationTypes "github.com/cybericebox/backend/internal/model/notification/types"
 	"github.com/cybericebox/backend/internal/model/rbac"
 	secondFactorModel "github.com/cybericebox/backend/internal/model/secondFactor"
 	"github.com/cybericebox/backend/internal/useCase/auth"
@@ -87,6 +91,7 @@ func (e *factorEnv) breakGlassUC() *auth.AuthUseCase {
 		Repo:     e.db.Queries,
 		Token:    token.MustNew(token.Config{TokenSignature: "test-signing-key-that-is-long-enough"}),
 		Password: password.New(password.Config{HashCost: 4}),
+		Notifier: e.mail,
 		Sessions: testSessions(e.t),
 		Config:   config.AuthConfig{SessionIdleTTL: time.Hour, Hosts: testHosts("example.test"), SuperAdminEmail: e.email},
 	})
@@ -153,9 +158,201 @@ func TestFirstPasskeyIsRefusedWithoutThePlatformKey(t *testing.T) {
 	reg, err := e.uc.BeginPasskeyRegistration(e.ctx(), e.userID, factorPass)
 	require.NoError(t, err)
 	e.uc.SetSecondFactorCipher(nil)
-	_, _, err = e.uc.FinishPasskeyRegistration(e.ctx(), e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
+	_, _, _, err = e.uc.FinishPasskeyRegistration(e.ctx(), e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
 	require.Error(t, err)
 	require.Zero(t, e.count(`SELECT count(*) FROM user_passkeys WHERE user_id = $1`))
+}
+
+// types lists the notification types the spy saw, in order.
+func (m *mailSpy) types() []notificationTypes.NotificationType {
+	out := make([]notificationTypes.NotificationType, 0, len(m.all))
+	for _, n := range m.all {
+		out = append(out, n.NotificationType())
+	}
+	return out
+}
+
+// startTOTP begins an authenticator setup and proves its first code; for a super administrator the factor is held.
+func (e *factorEnv) startTOTP(ctx context.Context) (auth.TOTPEnrolment, []string, *secondFactorModel.Pending, error) {
+	e.t.Helper()
+	enrolment, err := e.uc.BeginTOTPEnrolment(ctx, e.userID, factorPass)
+	require.NoError(e.t, err)
+	codes, pending, err := e.uc.FinishTOTPEnrolment(ctx, e.userID, code(e.t, enrolment, 0))
+	return enrolment, codes, pending, err
+}
+
+// otherSession is the context of a second session of the same person.
+func (e *factorEnv) otherSession() context.Context {
+	e.t.Helper()
+	s, err := sessionRepo.New(e.db.Queries).Create(context.Background(), authModel.NewSession(e.userID, authModel.SessionMetadata{}, time.Hour, time.Now()))
+	require.NoError(e.t, err)
+	return rbac.ContextWithCurrentUserSession(context.Background(), rbac.Claims{
+		UserID: e.userID, SessionID: s.ID, Role: rbac.RoleSuperAdmin, SignedInAt: time.Now(),
+	})
+}
+
+// The first factor of a super administrator is held until the link of the mail is followed; only then it counts and the
+// recovery codes are issued, and the link works once.
+func TestFirstFactorOfASuperAdminWaitsForTheMailboxLink(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	ctx := e.ctx()
+
+	_, codes, pending, err := e.startTOTP(ctx)
+	require.NoError(t, err)
+	require.Empty(t, codes, "no recovery codes before the confirmation")
+	require.NotNil(t, pending)
+	require.Equal(t, secondFactorModel.PendingTOTP, pending.Kind)
+	require.Equal(t, "a***@example.test", pending.Email)
+	require.Contains(t, e.mail.types(), notificationTypes.NotificationTypeSecondFactorConfirmation)
+	require.Equal(t, []notificationTypes.NotificationChannel{notificationTypes.NotificationChannelEmail}, e.mail.forced, "the mail ignores the preferences")
+
+	has, err := e.uc.HasSecondFactor(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.False(t, has, "held, not active")
+	required, err := e.uc.EnrolmentRequired(context.Background(), e.claims(rbac.RoleSuperAdmin))
+	require.NoError(t, err)
+	require.True(t, required, "the gate still blocks")
+	status, err := e.uc.SecondFactorStatus(rbac.ContextWithCurrentUserSession(context.Background(), e.claims(rbac.RoleSuperAdmin)), e.userID)
+	require.NoError(t, err)
+	require.NotNil(t, status.Pending)
+	require.True(t, status.HasPassword)
+	require.Zero(t, e.count(`SELECT count(*) FROM user_recovery_codes WHERE user_id = $1`))
+
+	token := e.mailedToken()
+	confirmed, err := e.uc.ConfirmSecondFactor(ctx, e.userID, token)
+	require.NoError(t, err)
+	require.Equal(t, secondFactorModel.PendingTOTP, confirmed.Kind)
+	require.Len(t, confirmed.RecoveryCodes, secondFactorModel.RecoveryCodeCount)
+	has, err = e.uc.HasSecondFactor(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.True(t, has)
+	required, err = e.uc.EnrolmentRequired(context.Background(), e.claims(rbac.RoleSuperAdmin))
+	require.NoError(t, err)
+	require.False(t, required)
+	require.Contains(t, e.mail.types(), notificationTypes.NotificationTypeSecondFactorAdded)
+	require.Zero(t, e.count(`SELECT count(*) FROM second_factor_pending WHERE user_id = $1`))
+
+	_, err = e.uc.ConfirmSecondFactor(ctx, e.userID, token)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorConfirmInvalid)
+}
+
+// The link is bound to the session, the token and its lifetime.
+func TestMailboxLinkIsBoundToSessionTokenAndTime(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	_, _, _, err := e.startTOTP(e.ctx())
+	require.NoError(t, err)
+	token := e.mailedToken()
+
+	_, err = e.uc.ConfirmSecondFactor(e.otherSession(), e.userID, token)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorConfirmInvalid)
+	_, err = e.uc.ConfirmSecondFactor(e.ctx(), e.userID, strings.Repeat("0", len(token)))
+	wantErr(t, err, secondFactorModel.ErrSecondFactorConfirmInvalid)
+	_, err = e.uc.ConfirmSecondFactor(e.ctx(), e.userID, "short")
+	wantErr(t, err, secondFactorModel.ErrSecondFactorConfirmInvalid)
+
+	_, err = e.db.Pool.Exec(context.Background(), `UPDATE second_factor_pending SET expires_at = now() - interval '1 minute' WHERE user_id = $1`, e.userID)
+	require.NoError(t, err)
+	_, err = e.uc.ConfirmSecondFactor(e.ctx(), e.userID, token)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorConfirmExpired)
+	has, err := e.uc.HasSecondFactor(context.Background(), e.userID)
+	require.NoError(t, err)
+	require.False(t, has)
+}
+
+// A new link replaces the old one; the mails are spaced and limited in the database.
+func TestMailboxLinkResendIsSpacedAndLimited(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	ctx := e.ctx()
+	_, _, _, err := e.startTOTP(ctx)
+	require.NoError(t, err)
+	first := e.mailedToken()
+
+	_, err = e.uc.ResendSecondFactorConfirmation(ctx, e.userID)
+	wantErr(t, err, authModel.ErrAuthTooManyRequests)
+
+	_, err = e.uc.ResendSecondFactorConfirmation(e.otherSession(), e.userID)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorNoPending)
+
+	back := func() {
+		_, bErr := e.db.Pool.Exec(context.Background(), `UPDATE second_factor_pending SET last_sent_at = now() - interval '2 minutes' WHERE user_id = $1`, e.userID)
+		require.NoError(t, bErr)
+	}
+	back()
+	view, err := e.uc.ResendSecondFactorConfirmation(ctx, e.userID)
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	second := e.mailedToken()
+	require.NotEqual(t, first, second)
+	_, err = e.uc.ConfirmSecondFactor(ctx, e.userID, first)
+	wantErr(t, err, secondFactorModel.ErrSecondFactorConfirmInvalid)
+
+	for range secondFactorModel.ConfirmMaxSends {
+		back()
+		if _, err = e.uc.ResendSecondFactorConfirmation(ctx, e.userID); err != nil {
+			break
+		}
+	}
+	wantErr(t, err, authModel.ErrAuthTooManyRequests)
+	require.Equal(t, secondFactorModel.ConfirmMaxSends, e.count(`SELECT sends FROM second_factor_pending WHERE user_id = $1`))
+}
+
+// A passkey as the first factor of a super administrator is stored only when the link is followed.
+func TestFirstPasskeyOfASuperAdminWaitsForTheMailboxLink(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	a := newSoftAuthenticator(t, passkeyOrigin, passkeyRPID)
+	a.userHandle = e.userID.Bytes()
+	reg, err := e.uc.BeginPasskeyRegistration(e.ctx(), e.userID, factorPass)
+	require.NoError(t, err)
+	key, codes, pending, err := e.uc.FinishPasskeyRegistration(e.ctx(), e.userID, reg.CeremonyID, "Laptop", a.create(reg.Options))
+	require.NoError(t, err)
+	require.NotNil(t, pending)
+	require.Equal(t, secondFactorModel.PendingPasskey, pending.Kind)
+	require.Empty(t, codes)
+	require.Zero(t, e.count(`SELECT count(*) FROM user_passkeys WHERE user_id = $1`))
+
+	confirmed := e.followMailedLink(e.ctx())
+	require.Equal(t, secondFactorModel.PendingPasskey, confirmed.Kind)
+	require.Len(t, confirmed.RecoveryCodes, secondFactorModel.RecoveryCodeCount)
+	require.Equal(t, 1, e.count(`SELECT count(*) FROM user_passkeys WHERE user_id = $1`))
+	var stored int
+	require.NoError(t, e.db.Pool.QueryRow(context.Background(), `SELECT count(*) FROM user_passkeys WHERE id = $1`, key.ID).Scan(&stored))
+	require.Equal(t, 1, stored, "the key keeps the id it was shown with")
+}
+
+// An account that is no super administrator keeps the immediate flow, and every change is mailed to it.
+func TestOrdinaryAccountActivatesAtOnceAndEveryChangeIsMailed(t *testing.T) {
+	e := newFactorEnv(t, true)
+	enrolment, codes, pending, err := e.startTOTP(e.ctx())
+	require.NoError(t, err)
+	require.Nil(t, pending)
+	require.Len(t, codes, secondFactorModel.RecoveryCodeCount)
+	require.Equal(t, []notificationTypes.NotificationType{notificationTypes.NotificationTypeSecondFactorAdded}, e.mail.types())
+
+	require.NoError(t, e.totpStepUp(enrolment, 1))
+	a, _ := e.addPasskey(e.signedIn(0))
+	require.NoError(t, e.passkeyStepUp(a))
+	require.NoError(t, e.uc.RemoveTOTP(e.ctx(), e.userID))
+	require.Equal(t, []notificationTypes.NotificationType{
+		notificationTypes.NotificationTypeSecondFactorAdded,
+		notificationTypes.NotificationTypeSecondFactorAdded,
+		notificationTypes.NotificationTypeSecondFactorRemoved,
+	}, e.mail.types())
+}
+
+// Break-glass drops a pending factor and mails the reset notice.
+func TestBreakGlassDropsThePendingFactorAndMailsTheOwner(t *testing.T) {
+	e := newFactorEnv(t, true)
+	e.makeSuperAdmin()
+	_, _, _, err := e.startTOTP(e.ctx())
+	require.NoError(t, err)
+	require.NoError(t, e.breakGlassUC().ResetSuperAdminSecondFactor(context.Background()))
+	require.Zero(t, e.count(`SELECT count(*) FROM second_factor_pending WHERE user_id = $1`))
+	types := e.mail.types()
+	require.Equal(t, notificationTypes.NotificationTypeSecondFactorReset, types[len(types)-1])
 }
 
 // Only the super administrator of SUPER_ADMIN_EMAIL, and only one with a password.

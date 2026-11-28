@@ -27,7 +27,13 @@ func (f *fakeUC) SecondFactorStatus(context.Context, uuid.UUID) (secondFactorMod
 func (f *fakeUC) BeginTOTPEnrolment(context.Context, uuid.UUID, string) (authUseCase.TOTPEnrolment, error) {
 	return authUseCase.TOTPEnrolment{}, nil
 }
-func (f *fakeUC) FinishTOTPEnrolment(context.Context, uuid.UUID, string) ([]string, error) {
+func (f *fakeUC) FinishTOTPEnrolment(context.Context, uuid.UUID, string) ([]string, *secondFactorModel.Pending, error) {
+	return nil, nil, nil
+}
+func (f *fakeUC) ConfirmSecondFactor(context.Context, uuid.UUID, string) (authUseCase.ConfirmedFactor, error) {
+	return authUseCase.ConfirmedFactor{}, nil
+}
+func (f *fakeUC) ResendSecondFactorConfirmation(context.Context, uuid.UUID) (*secondFactorModel.Pending, error) {
 	return nil, nil
 }
 func (f *fakeUC) RemoveTOTP(context.Context, uuid.UUID) error { return nil }
@@ -51,6 +57,7 @@ type factorUC struct {
 	codes                    []string
 	err                      error
 	status                   secondFactorModel.Status
+	pending                  *secondFactorModel.Pending
 }
 
 func (f *factorUC) SecondFactorStatus(context.Context, uuid.UUID) (secondFactorModel.Status, error) {
@@ -60,9 +67,16 @@ func (f *factorUC) BeginTOTPEnrolment(_ context.Context, _ uuid.UUID, password s
 	f.password = password
 	return authUseCase.TOTPEnrolment{Secret: "JBSWY3DPEHPK3PXP", URI: "otpauth://totp/x"}, f.err
 }
-func (f *factorUC) FinishTOTPEnrolment(_ context.Context, _ uuid.UUID, code string) ([]string, error) {
+func (f *factorUC) FinishTOTPEnrolment(_ context.Context, _ uuid.UUID, code string) ([]string, *secondFactorModel.Pending, error) {
 	f.totpCode = code
-	return f.codes, f.err
+	return f.codes, f.pending, f.err
+}
+func (f *factorUC) ConfirmSecondFactor(_ context.Context, _ uuid.UUID, token string) (authUseCase.ConfirmedFactor, error) {
+	f.totpCode = token
+	return authUseCase.ConfirmedFactor{Kind: secondFactorModel.PendingTOTP, RecoveryCodes: f.codes}, f.err
+}
+func (f *factorUC) ResendSecondFactorConfirmation(context.Context, uuid.UUID) (*secondFactorModel.Pending, error) {
+	return f.pending, f.err
 }
 func (f *factorUC) StepUp(_ context.Context, _ uuid.UUID, req authUseCase.StepUpRequest) (secondFactorModel.StepUp, error) {
 	f.stepUp = req
@@ -100,6 +114,7 @@ func TestSecondFactorRoutesNeedASession(t *testing.T) {
 		{http.MethodPost, "/api/auth/totp/finish"}, {http.MethodDelete, "/api/auth/totp"},
 		{http.MethodPost, "/api/auth/recovery-codes"}, {http.MethodPost, "/api/auth/step-up"},
 		{http.MethodPost, "/api/auth/step-up/passkey/begin"},
+		{http.MethodPost, "/api/auth/second-factor/confirm"}, {http.MethodPost, "/api/auth/second-factor/resend"},
 	} {
 		if w := call(r, rt[0], rt[1], "{}"); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a session: want 401, got %d", rt[0], rt[1], w.Code)
@@ -178,4 +193,46 @@ func TestSecondFactorStatusShowsOnlyAFreshStepUp(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"RecoveryCodesLeft":7`)
 	require.Contains(t, w.Body.String(), `"StepUpMethod":null`)
+}
+
+func TestFirstFactorHeldForTheMailboxAnswersPendingWithoutCodes(t *testing.T) {
+	expires := time.Now().Add(15 * time.Minute)
+	uc := &factorUC{fakeUC: &fakeUC{}, pending: &secondFactorModel.Pending{
+		Kind: secondFactorModel.PendingTOTP, Email: "a***@example.org", ExpiresAt: expires,
+		ResendAvailableAt: time.Now().Add(time.Minute),
+	}}
+	r := factorRouter(uc, true)
+
+	w := call(r, http.MethodPost, "/api/auth/totp/finish", `{"Code":"123456"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"RecoveryCodes":[]`)
+	require.Contains(t, w.Body.String(), `"Kind":"totp"`)
+	require.Contains(t, w.Body.String(), `"Email":"a***@example.org"`)
+	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+
+	w = call(r, http.MethodPost, "/api/auth/second-factor/resend", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"Pending":{`)
+}
+
+func TestSecondFactorConfirmPassesTheTokenAndReturnsTheCodes(t *testing.T) {
+	uc := &factorUC{fakeUC: &fakeUC{}, codes: []string{"AAAA-BBBB-CCCC"}}
+	w := call(factorRouter(uc, true), http.MethodPost, "/api/auth/second-factor/confirm", `{"Token":"tok"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "tok", uc.totpCode)
+	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	require.Contains(t, w.Body.String(), `"RecoveryCodes":["AAAA-BBBB-CCCC"]`)
+	require.Contains(t, w.Body.String(), `"Kind":"totp"`)
+}
+
+func TestSecondFactorStatusCarriesHasPasswordAndPending(t *testing.T) {
+	uc := &factorUC{fakeUC: &fakeUC{}, status: secondFactorModel.Status{
+		HasPassword: true, EnrolmentRequired: true,
+		Pending: &secondFactorModel.Pending{Kind: secondFactorModel.PendingPasskey, Email: "a***@example.org", ExpiresAt: time.Now().Add(time.Minute)},
+	}}
+	w := call(factorRouter(uc, true), http.MethodGet, "/api/auth/second-factor", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"HasPassword":true`)
+	require.Contains(t, w.Body.String(), `"Kind":"passkey"`)
+	require.Contains(t, w.Body.String(), `"ResendAvailableAt":null`)
 }

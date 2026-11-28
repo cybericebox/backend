@@ -83,6 +83,8 @@ POST   /api/auth/password/reset | gate: - | layers: - | keys: - @ public
 POST   /api/auth/password/reset-request | gate: - | layers: recaptcha | keys: - @ public
 POST   /api/auth/recovery-codes | gate: self | layers: middleware.RateLimitPerUser.func | keys: self @ self
 GET    /api/auth/second-factor | gate: self | layers: - | keys: self @ self
+POST   /api/auth/second-factor/confirm | gate: self | layers: middleware.RateLimitPerUser.func | keys: self @ self
+POST   /api/auth/second-factor/resend | gate: self | layers: middleware.RateLimitPerUser.func | keys: self @ self
 DELETE /api/auth/sessions | gate: self | layers: - | keys: self @ self
 GET    /api/auth/sessions | gate: self | layers: - | keys: self @ self
 DELETE /api/auth/sessions/:id | gate: self | layers: - | keys: self @ self

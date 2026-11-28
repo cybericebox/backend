@@ -317,7 +317,7 @@ func (e *passkeyEnv) register(a *softAuthenticator, name string) passkeyModel.Pa
 	if err != nil {
 		e.t.Fatalf("BeginPasskeyRegistration: %v", err)
 	}
-	created, _, err := e.uc.FinishPasskeyRegistration(
+	created, _, _, err := e.uc.FinishPasskeyRegistration(
 		e.signedIn(0),
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -503,7 +503,7 @@ func TestPasskey_RegisterWithoutUserVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = e.uc.FinishPasskeyRegistration(
+	_, _, _, err = e.uc.FinishPasskeyRegistration(
 		e.signedIn(0),
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -522,7 +522,7 @@ func TestPasskey_RegisterWrongOrigin(t *testing.T) {
 	a.origin = "https://evil.example.test"
 
 	ceremony, _ := e.uc.BeginPasskeyRegistration(e.signedIn(0), e.user.ID, passkeyPass)
-	_, _, err := e.uc.FinishPasskeyRegistration(
+	_, _, _, err := e.uc.FinishPasskeyRegistration(
 		e.signedIn(0),
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -537,7 +537,7 @@ func TestPasskey_RegisterReplayedChallenge(t *testing.T) {
 	a := e.authenticator()
 	ceremony, _ := e.uc.BeginPasskeyRegistration(e.signedIn(0), e.user.ID, passkeyPass)
 	attestation := a.create(ceremony.Options)
-	if _, _, err := e.uc.FinishPasskeyRegistration(
+	if _, _, _, err := e.uc.FinishPasskeyRegistration(
 		e.signedIn(0),
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -546,7 +546,7 @@ func TestPasskey_RegisterReplayedChallenge(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := e.uc.FinishPasskeyRegistration(
+	_, _, _, err := e.uc.FinishPasskeyRegistration(
 		e.signedIn(0),
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -567,7 +567,7 @@ func TestPasskey_RegisterCeremonyFromAnotherSession(t *testing.T) {
 		Role:       rbac.RoleUser,
 		SignedInAt: time.Now(),
 	})
-	_, _, err := e.uc.FinishPasskeyRegistration(
+	_, _, _, err := e.uc.FinishPasskeyRegistration(
 		other,
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -587,7 +587,7 @@ func TestPasskey_RegisterDuplicateKeyRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = e.uc.FinishPasskeyRegistration(
+	_, _, _, err = e.uc.FinishPasskeyRegistration(
 		e.signedIn(0),
 		e.user.ID,
 		ceremony.CeremonyID,
@@ -619,7 +619,7 @@ func TestPasskey_RegisterInvalidName(t *testing.T) {
 	a := e.authenticator()
 	ceremony, _ := e.uc.BeginPasskeyRegistration(e.signedIn(0), e.user.ID, passkeyPass)
 	for _, name := range []string{"", "   ", "bad\x00name", string(make([]rune, 65))} {
-		_, _, err := e.uc.FinishPasskeyRegistration(
+		_, _, _, err := e.uc.FinishPasskeyRegistration(
 			e.signedIn(0),
 			e.user.ID,
 			ceremony.CeremonyID,

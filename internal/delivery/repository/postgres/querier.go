@@ -75,6 +75,8 @@ type Querier interface {
 	// Places a group on an agent unless it is placed already; returns the agent that holds it, so two
 	// racing callers agree on the winner.
 	ClaimLabGroupPlacement(ctx context.Context, arg ClaimLabGroupPlacementParams) (uuid.UUID, error)
+	// Takes the pending factor for good (single use): only for the session and the token it was made for, and while it lives.
+	ClaimSecondFactorPending(ctx context.Context, arg ClaimSecondFactorPendingParams) (SecondFactorPending, error)
 	ClaimSignalHookExecution(ctx context.Context, arg ClaimSignalHookExecutionParams) (SignalHookExecution, error)
 	ClaimSignalOutboxBatch(ctx context.Context, arg ClaimSignalOutboxBatchParams) ([]SignalOutbox, error)
 	// The event follows the platform default again.
@@ -424,6 +426,7 @@ type Querier interface {
 	// Removes a stored setting; a typed setting then falls back to its defaults.
 	DeletePlatformSettingByKey(ctx context.Context, key string) error
 	DeleteResourceTestLabHold(ctx context.Context, id uuid.UUID) error
+	DeleteSecondFactorPending(ctx context.Context, userID uuid.UUID) error
 	DeleteSiteBanner(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteSolveIntegrityReview(ctx context.Context, arg DeleteSolveIntegrityReviewParams) (int64, error)
 	DeleteStaleDraftKeys(ctx context.Context, staleBefore time.Time) (int64, error)
@@ -853,6 +856,7 @@ type Querier interface {
 	GetResourceCalendarSettings(ctx context.Context) (ResourceCalendarSetting, error)
 	GetResourceChangeRequest(ctx context.Context, id uuid.UUID) (ResourceChangeRequest, error)
 	GetResourceReservation(ctx context.Context, id uuid.UUID) (ResourceReservation, error)
+	GetSecondFactorPending(ctx context.Context, userID uuid.UUID) (SecondFactorPending, error)
 	GetSessionByID(ctx context.Context, id uuid.UUID) (Session, error)
 	GetSessionStepUp(ctx context.Context, id uuid.UUID) (GetSessionStepUpRow, error)
 	GetSessionsByUser(ctx context.Context, userID uuid.UUID) ([]Session, error)
@@ -2138,6 +2142,8 @@ type Querier interface {
 	// whose creation and last (re)sent invitation are both before
 	// created_before; see purge_unconfirmed_accounts (migration 0100).
 	PurgeUnconfirmedAccounts(ctx context.Context, arg PurgeUnconfirmedAccountsParams) (int64, error)
+	// Holds the first factor of the person for the confirmation from the mailbox, replacing an older one.
+	PutSecondFactorPending(ctx context.Context, arg PutSecondFactorPendingParams) error
 	// Event deletion: queue every team LabGroup of the event (VPN-only groups
 	// included) so the teardown survives the cascading removal of the event.
 	QueueEventLabGroupCleanup(ctx context.Context, arg QueueEventLabGroupCleanupParams) (int64, error)
@@ -2203,6 +2209,8 @@ type Querier interface {
 	// pseudonymous twin exists already is dropped instead of renamed (the primary keys would collide).
 	RenameErasedLabClient(ctx context.Context, arg RenameErasedLabClientParams) error
 	RenameEventLiveScreen(ctx context.Context, arg RenameEventLiveScreenParams) (EventLiveScreen, error)
+	// A new link for the same pending factor: a new token, a new lifetime, one more mail counted.
+	RenewSecondFactorPending(ctx context.Context, arg RenewSecondFactorPendingParams) (int64, error)
 	// Priorities become the position in the given list (0, 1, ...); providers not
 	// in the list keep their order after it.
 	ReorderPlatformSMTPProviders(ctx context.Context, ids []uuid.UUID) error

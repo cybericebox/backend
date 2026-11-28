@@ -22,6 +22,7 @@ import (
 	draftKeyModel "github.com/cybericebox/backend/internal/model/draftKey"
 	passkeyModel "github.com/cybericebox/backend/internal/model/passkey"
 	"github.com/cybericebox/backend/internal/model/rbac"
+	secondFactorModel "github.com/cybericebox/backend/internal/model/secondFactor"
 	tablePrefsModel "github.com/cybericebox/backend/internal/model/tablePrefs"
 	userModel "github.com/cybericebox/backend/internal/model/user"
 	authUseCase "github.com/cybericebox/backend/internal/useCase/auth"
@@ -299,9 +300,9 @@ func (f *fakeUC) FinishPasskeyRegistration(
 	userID uuid.UUID,
 	_, name string,
 	_ []byte,
-) (passkeyModel.Passkey, []string, error) {
+) (passkeyModel.Passkey, []string, *secondFactorModel.Pending, error) {
 	created := passkeyModel.Passkey{ID: uuid.Must(uuid.NewV7()), UserID: userID, Name: name}
-	return created, f.recoveryCodes, f.passkeyErr
+	return created, f.recoveryCodes, nil, f.passkeyErr
 }
 func (f *fakeUC) ListPasskeys(_ context.Context, _ uuid.UUID) ([]passkeyModel.Passkey, error) {
 	return f.passkeys, nil

@@ -68,6 +68,9 @@ func (u *AuthUseCase) ResetSuperAdminSecondFactor(ctx context.Context) error {
 			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to end the sessions").Err()
 		}
 		revoked = rows
+		if dErr = tx.factors.DeletePending(ctx, user.ID); dErr != nil {
+			return model.ErrPlatform.WithError(dErr).WithMessage("Failed to drop the pending factor").Err()
+		}
 		if dErr = tx.journal.RecordFactorEvent(ctx, secondFactorModel.JournalEvent{
 			Action: secondFactorModel.ActionBreakGlassReset, UserID: user.ID, At: time.Now(), Reason: "operator command",
 		}); dErr != nil {
@@ -78,6 +81,7 @@ func (u *AuthUseCase) ResetSuperAdminSecondFactor(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	u.noticeFactorChange(ctx, user.ID, factorReset)
 	// The committed revocations also reach this replica's set at once.
 	if _, err = u.noted(revoked, nil); err != nil {
 		return model.ErrPlatform.WithError(err).WithMessage("Failed to end the sessions").Err()
