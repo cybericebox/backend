@@ -13,6 +13,9 @@ import (
 )
 
 type Querier interface {
+	AccessEventExists(ctx context.Context, id uuid.UUID) (bool, error)
+	AccessUserExists(ctx context.Context, id uuid.UUID) (bool, error)
+	AddAccessGroupMember(ctx context.Context, arg AddAccessGroupMemberParams) (int64, error)
 	AddErrorNotFound(ctx context.Context, arg AddErrorNotFoundParams) error
 	AddErrorNotificationTarget(ctx context.Context, arg AddErrorNotificationTargetParams) (int64, error)
 	// A venue network found once stays a venue of the event.
@@ -43,6 +46,7 @@ type Querier interface {
 	// cumulative values. Totals never go down (a stale resend cannot lower them),
 	// first is min, last is max, first_responded_at the earliest answer.
 	ApplyLabTrafficTouch(ctx context.Context, arg ApplyLabTrafficTouchParams) error
+	ArchiveAccessGroup(ctx context.Context, id uuid.UUID) (int64, error)
 	// Keep the original available_from while closing both the legacy window and
 	// canonical lifecycle. A pending event has its canonical start moved just
 	// before the archive instant so the lifecycle constraint remains valid.
@@ -212,6 +216,7 @@ type Querier interface {
 	// How many users have each value of a field under the other filters of the table (the caller leaves the faceted
 	// field's own filter empty). field: role, status, emailConfirmed or signIn (a user counts once per method).
 	CountUsersFacet(ctx context.Context, arg CountUsersFacetParams) ([]CountUsersFacetRow, error)
+	CreateAccessGroup(ctx context.Context, arg CreateAccessGroupParams) (CreateAccessGroupRow, error)
 	CreateAdminAuditLog(ctx context.Context, arg CreateAdminAuditLogParams) error
 	// A run that is starting. The partial unique index refuses a second active run of the variant.
 	CreateAssistantRun(ctx context.Context, arg CreateAssistantRunParams) error
@@ -403,6 +408,8 @@ type Querier interface {
 	DeleteFileReferences(ctx context.Context, arg DeleteFileReferencesParams) (int64, error)
 	DeleteFileReferencesBatch(ctx context.Context, arg DeleteFileReferencesBatchParams) (int64, error)
 	DeleteGoogleLinkTicket(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteGroupEventGrant(ctx context.Context, arg DeleteGroupEventGrantParams) (DeleteGroupEventGrantRow, error)
+	DeleteGroupPlatformGrant(ctx context.Context, arg DeleteGroupPlatformGrantParams) (string, error)
 	DeleteImageBlobPush(ctx context.Context, digest string) error
 	DeleteImageRegistrySettings(ctx context.Context) error
 	DeleteInAppTemplate(ctx context.Context, id uuid.UUID) (int64, error)
@@ -558,6 +565,7 @@ type Querier interface {
 	// team declined for lack of room (event_lab_reveal_declined, in the same revision and mode) stays out; once opened
 	// it is frozen.
 	FreezeEventLabRevealBarrier(ctx context.Context, arg FreezeEventLabRevealBarrierParams) ([]uuid.UUID, error)
+	GetAccessGroup(ctx context.Context, id uuid.UUID) (GetAccessGroupRow, error)
 	GetActiveChannels(ctx context.Context, arg GetActiveChannelsParams) ([]string, error)
 	// The screen's one working link (unrevoked and not expired).
 	GetActiveEventLiveScreenLink(ctx context.Context, arg GetActiveEventLiveScreenLinkParams) (EventLiveScreenLink, error)
@@ -905,6 +913,7 @@ type Querier interface {
 	HasIncompleteRequiredEventFormDelivery(ctx context.Context, arg HasIncompleteRequiredEventFormDeliveryParams) (bool, error)
 	// Whether any notification (open or closed) was ever delivered for the subject: an alert raised once per subject.
 	InboxSubjectExists(ctx context.Context, subjectRef string) (bool, error)
+	InsertAccessGroupLog(ctx context.Context, arg InsertAccessGroupLogParams) error
 	// The judgement of one answer event; an answer seen again is ignored (the judgement stays).
 	InsertAssistantRunAnswer(ctx context.Context, arg InsertAssistantRunAnswerParams) (int64, error)
 	// Stores one brain frame verbatim; a frame seen again (a resumed stream) is ignored.
@@ -919,6 +928,8 @@ type Querier interface {
 	InsertEventStaffFieldChange(ctx context.Context, arg InsertEventStaffFieldChangeParams) error
 	InsertExerciseEventAccess(ctx context.Context, arg InsertExerciseEventAccessParams) error
 	InsertFactorJournal(ctx context.Context, arg InsertFactorJournalParams) error
+	InsertGroupEventGrant(ctx context.Context, arg InsertGroupEventGrantParams) (uuid.UUID, error)
+	InsertGroupPlatformGrant(ctx context.Context, arg InsertGroupPlatformGrantParams) (uuid.UUID, error)
 	InsertImportedExerciseVersion(ctx context.Context, arg InsertImportedExerciseVersionParams) (ExerciseVersion, error)
 	InsertPlatformSMTPProvider(ctx context.Context, arg InsertPlatformSMTPProviderParams) (MailSmtpConfig, error)
 	InsertUserDraftKey(ctx context.Context, arg InsertUserDraftKeyParams) error
@@ -926,6 +937,8 @@ type Querier interface {
 	// never insert/freeze a cohort before the assignment preparation boundary.
 	InvalidateEventLabRevealBarrier(ctx context.Context, arg InvalidateEventLabRevealBarrierParams) error
 	InviteEventParticipant(ctx context.Context, arg InviteEventParticipantParams) (EventParticipant, error)
+	IsAccessGroupMember(ctx context.Context, arg IsAccessGroupMemberParams) (bool, error)
+	IsApprovedParticipant(ctx context.Context, arg IsApprovedParticipantParams) (bool, error)
 	// The list query's predicate for one digest, asked again right before its tags are removed: nothing references it
 	// now, no row of it was uploaded at/after $2, and none of its tags is shared with another digest.
 	IsDigestCollectable(ctx context.Context, arg IsDigestCollectableParams) (pgtype.Bool, error)
@@ -940,6 +953,10 @@ type Querier interface {
 	// Creation and regeneration in one statement: any unrevoked link of the
 	// screen (active or expired) is revoked and the new one inserted.
 	IssueEventLiveScreenLink(ctx context.Context, arg IssueEventLiveScreenLinkParams) error
+	// Every grant of a group, platform and event, newest first.
+	ListAccessGroupGrants(ctx context.Context, subjectID uuid.UUID) ([]ListAccessGroupGrantsRow, error)
+	ListAccessGroupMembers(ctx context.Context, groupID uuid.UUID) ([]ListAccessGroupMembersRow, error)
+	ListAccessGroups(ctx context.Context, includeArchived bool) ([]ListAccessGroupsRow, error)
 	// The runs the leader drives: starting, running or closing.
 	ListActiveAssistantRuns(ctx context.Context, maxRows int32) ([]AssistantRun, error)
 	ListActiveBannersByUser(ctx context.Context, arg ListActiveBannersByUserParams) ([]ListActiveBannersByUserRow, error)
@@ -1468,6 +1485,9 @@ type Querier interface {
 	ListFileOwners(ctx context.Context, ids []uuid.UUID) ([]ListFileOwnersRow, error)
 	// Batch size lookup for board attachments; missing files are simply absent.
 	ListFileSizes(ctx context.Context, ids []uuid.UUID) ([]ListFileSizesRow, error)
+	// Members of a group who are approved participants of an event: staff cannot compete (spec §5.1).
+	ListGroupMemberParticipants(ctx context.Context, arg ListGroupMemberParticipantsParams) ([]uuid.UUID, error)
+	ListGroupsOfUser(ctx context.Context, userID uuid.UUID) ([]ListGroupsOfUserRow, error)
 	// The live test labs of opponent runs in which no run is active any more: a teardown that was cut short (the destroy after the
 	// last run failed, or the leader stopped between finishing the run and destroying its lab). A lab handed to removal (its lease
 	// ended, which DestroyDeployTest does at once) is the expiry's and removal check's, never listed again. Read from the test deploys
@@ -1516,6 +1536,8 @@ type Querier interface {
 	// Bindings still on a per-challenge Lab name (c-<challenge>), with what the
 	// shared name is derived from.
 	ListLegacyLabBindings(ctx context.Context, eventID uuid.UUID) ([]ListLegacyLabBindingsRow, error)
+	// The grants of a group that reach its members now: platform (event_id NULL) and event.
+	ListLiveAccessGroupGrants(ctx context.Context, subjectID uuid.UUID) ([]ListLiveAccessGroupGrantsRow, error)
 	// Hints opened per team and the points they cost. Without the balance mode a
 	// hint is charged only from the reward of a later solve of its challenge.
 	ListManageHintTotals(ctx context.Context, eventID uuid.UUID) ([]ListManageHintTotalsRow, error)
@@ -1593,7 +1615,8 @@ type Querier interface {
 	// The blobs still stored plain that the encryption pass has to move, after the cursor: every plain blob except one that
 	// only public images use (some file of it is referenced by a public kind and none by any other).
 	ListPlainBlobs(ctx context.Context, arg ListPlainBlobsParams) ([]ListPlainBlobsRow, error)
-	// The platform grants of a user (expired ones included: the evaluator drops them by the clock).
+	// The platform grants of a user, their own and those of the groups they are in (an archived group grants nothing).
+	// Expired ones are included: the evaluator drops them by the clock.
 	ListPlatformAccessGrants(ctx context.Context, subjectID uuid.UUID) ([]ListPlatformAccessGrantsRow, error)
 	// Active platform administrators (super admins and admins; read-only admin
 	// viewers cannot act on requests).
@@ -1875,7 +1898,7 @@ type Querier interface {
 	ListUnsettledAssistantSaves(ctx context.Context, arg ListUnsettledAssistantSavesParams) ([]ListUnsettledAssistantSavesRow, error)
 	// (a part holding back a shrink is sent again: the admin may force it, or the labs may be gone.)
 	ListUnsyncedClusterReservationAgents(ctx context.Context) ([]uuid.UUID, error)
-	// Every event grant of a user, for the events a key is held in (ScopesWith).
+	// Every event grant of a user, their own and those of their groups, for the events a key is held in (ScopesWith).
 	ListUserEventAccessGrants(ctx context.Context, subjectID uuid.UUID) ([]ListUserEventAccessGrantsRow, error)
 	// The events a user is a member of, for the exercises app rights summary.
 	ListUserEventMemberships(ctx context.Context, userID uuid.UUID) ([]ListUserEventMembershipsRow, error)
@@ -1911,6 +1934,8 @@ type Querier interface {
 	// only once the event is withdrawn. A destroyed binding never re-enters this
 	// queue; a failed agent call leaves it eligible for River's next retry.
 	ListWithdrawnLabBindings(ctx context.Context, now pgtype.Timestamptz) ([]LabBinding, error)
+	// Serialises the changes of one group (its members, its grants, its archiving).
+	LockAccessGroup(ctx context.Context, id uuid.UUID) (LockAccessGroupRow, error)
 	// Serializes the creation of the runs of one user until the end of the transaction, so the cap of active runs is checked and
 	// the runs are inserted as one step (two requests at once cannot both pass the cap).
 	LockAssistantRunsOfActor(ctx context.Context, actorID uuid.UUID) error
@@ -2213,6 +2238,7 @@ type Querier interface {
 	// A claimed message that was not sent: gives the slot back and keeps the
 	// provider error (empty = not a provider error, the last one stays).
 	ReleasePlatformSMTPSend(ctx context.Context, arg ReleasePlatformSMTPSendParams) error
+	RemoveAccessGroupMember(ctx context.Context, arg RemoveAccessGroupMemberParams) (int64, error)
 	// Leaving the event: an approved participant becomes rejected and loses the team.
 	RemoveEventParticipantFromEvent(ctx context.Context, arg RemoveEventParticipantFromEventParams) (int64, error)
 	RemoveEventSetRuntimeSelections(ctx context.Context, arg RemoveEventSetRuntimeSelectionsParams) error
@@ -2477,6 +2503,7 @@ type Querier interface {
 	// prepares a new one from the current version) and go back to pending with their retry state cleared.
 	UnlinkUnbornLabBindings(ctx context.Context, id uuid.UUID) (int64, error)
 	UnpublishEventExerciseChallenges(ctx context.Context, eventExerciseID uuid.UUID) error
+	UpdateAccessGroup(ctx context.Context, arg UpdateAccessGroupParams) (UpdateAccessGroupRow, error)
 	UpdateEmailBlockPreset(ctx context.Context, arg UpdateEmailBlockPresetParams) (NotificationEmailBlockPreset, error)
 	UpdateEmailTemplate(ctx context.Context, arg UpdateEmailTemplateParams) (NotificationEmailTemplate, error)
 	UpdateErrorJournalEmails(ctx context.Context, arg UpdateErrorJournalEmailsParams) error

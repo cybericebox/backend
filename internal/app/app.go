@@ -125,9 +125,15 @@ func Run(cfg *config.Config) {
 		log.Fatal().Err(err).Msg("Failed to load the revoked sessions")
 	}
 
+	// The key check of AUTHZ_MODE compare and keys: the grants of the database (a person's own and their groups'),
+	// cached per access_version. Always built: GET /auth/access reads it in every mode, and the access groups use it
+	// for the delegation rule.
+	authorizer := authz.NewEvaluator(authz.NewCachedStore(accessGrantRepo.New(repo.Queries), 0), nil)
+
 	// ── useCases ──
 	deps := useCase.Dependencies{
 		Repo:               repo,
+		Authorizer:         authorizer,
 		EnqueuerFactory:    wc,
 		SMTPEnv:            cfg.Infrastructure.SMTP,
 		OAuth:              cls.oauthClient,
@@ -310,9 +316,7 @@ func Run(cfg *config.Config) {
 	}()
 
 	// ── delivery ──
-	// The key check of AUTHZ_MODE compare and keys: the grants of the database, cached per access_version.
-	// Always built: GET /auth/access reads it in every mode; only compare and keys let it decide.
-	authorizer := authz.NewEvaluator(authz.NewCachedStore(accessGrantRepo.New(repo.Queries), 0), nil)
+	// Only compare and keys let the key check decide a route.
 	if mode, _ := authz.ParseMode(cfg.Auth.Authz.Mode); mode != authz.ModeGate {
 		log.Info().Str("mode", string(mode)).Msg("Access control: key check on")
 	}

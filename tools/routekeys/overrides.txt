@@ -7,6 +7,12 @@
 +POST /api/auth/second-factor/confirm | keys: self @ self | owner decision 2026-11-28 option A: the first second factor of a super administrator is confirmed from the mailbox of the account
 +POST /api/auth/second-factor/resend | keys: self @ self | owner decision 2026-11-28 option A: the first second factor of a super administrator is confirmed from the mailbox of the account
 +GET /api/admin/client-addresses | keys: platform.addresses.read @ platform | admin API for the stored client addresses (no UI yet); owner decision 2026-11-28 Q7: platform.addresses.read
++GET /api/access/groups | keys: anyOf(access.groups.manage,access.grants.create,events.staff.update) @ platform | access groups (P9, spec A.3.14 N9): the platform keys that pick a group to grant; event.staff.update at any event is not declarable yet (no scope source)
++GET /api/access/groups/:id | keys: anyOf(access.groups.manage,access.grants.create,events.staff.update) @ platform | access groups (P9, A.3.14 N9; event.staff.update at any event is not declarable yet): the members only with access.groups.manage
++DELETE /api/access/groups/:id | keys: access.groups.manage @ platform | access groups (P9, A.3.14 N12): archives; never a group the caller is in
++GET /api/access/groups/:id/grants | keys: anyOf(access.groups.manage,access.grants.read) @ platform | grants of a group (P9)
++POST /api/access/groups/:id/grants | keys: access.groups.manage @ platform | grants of a group (P9): the delegation rule and the grant keys of the scope are checked by the use case against the body
++DELETE /api/access/groups/:id/grants/:grantID | keys: access.groups.manage @ platform | grants of a group (P9): the revoke keys of the scope are checked by the use case
 GET /api/admin/audit-log | keys: platform.audit.read @ platform | data: platform.addresses.read | owner decision 2026-11-28 Q7: the recorded client address is a platform.addresses.read answer field, masked without the key
 GET /api/admin/audit-log/export | keys: platform.audit.read @ platform | data: platform.addresses.read | owner decision 2026-11-28 Q7: the recorded client address is a platform.addresses.read answer field, masked without the key
 GET /api/exercises | keys: anyOf(exercises.list,event.exercises.list,(author)) @ catalog | owner decision 2026-11-28 Q3: every route declares its keys; scope source and relation added for the routes A.3 left open
