@@ -2,6 +2,7 @@ package exercise
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,6 +59,16 @@ type exportedFileResponse struct {
 // @Success  202  {object}  response.Response{data=exportJobStarted}
 // @Failure  400  {object}  response.Response
 // @Router   /exercises/export [post]
+// authorizeExportSecrets asks the use case for the data-level key of secret values when it has one (exercises.secrets.read).
+func (h *Handler) authorizeExportSecrets(ctx *gin.Context, actor exerciseUseCase.Actor, ids []uuid.UUID) error {
+	if uc, ok := h.useCase.(interface {
+		AuthorizeExportSecrets(context.Context, exerciseUseCase.Actor, []uuid.UUID) error
+	}); ok {
+		return uc.AuthorizeExportSecrets(ctx, actor, ids)
+	}
+	return nil
+}
+
 func (h *Handler) export(ctx *gin.Context) {
 	claims, ok := rbac.CurrentUserSessionFromContext(ctx.Request.Context())
 	if !ok {
@@ -77,6 +88,12 @@ func (h *Handler) export(ctx *gin.Context) {
 	if err := h.useCase.AuthorizeExport(ctx, exerciseUseCase.Actor{UserID: claims.UserID, Role: claims.Role}, req.IDs); err != nil {
 		response.AbortWithError(ctx, err)
 		return
+	}
+	if req.IncludeSecrets {
+		if err := h.authorizeExportSecrets(ctx, exerciseUseCase.Actor{UserID: claims.UserID, Role: claims.Role}, req.IDs); err != nil {
+			response.AbortWithError(ctx, err)
+			return
+		}
 	}
 	if req.IncludeImages {
 		h.startImageExport(ctx, claims.UserID, req)

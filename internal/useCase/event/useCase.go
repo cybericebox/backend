@@ -6,6 +6,7 @@ package event
 import (
 	"context"
 	"errors"
+	"github.com/cybericebox/backend/internal/authz"
 	inboxUseCase "github.com/cybericebox/backend/internal/useCase/notification/inbox"
 	"io"
 	"time"
@@ -147,6 +148,12 @@ func NewOutboxSignalPublisherFactory(now func() time.Time) SignalPublisherFactor
 // ID supplied by a management route. Origin and host never participate.
 func (u *EventUseCase) RequireManageEvent(ctx context.Context, eventID, userID uuid.UUID) error {
 	return eventManagerUseCase.NewAccessUseCase(u.managers).RequireManage(ctx, eventID, userID)
+}
+
+// RequireManageEventFor is RequireManageEvent for a decision that needs a more specific key than the route: under
+// AUTHZ_MODE keys the key decides, whatever the route's own declaration admitted.
+func (u *EventUseCase) RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, key authz.Key) error {
+	return eventManagerUseCase.NewAccessUseCase(u.managers).RequireManageFor(ctx, eventID, userID, key, false)
 }
 
 // RequireEventWritable refuses a write to an archived event: an archived event is read-only for its managers (reads,

@@ -134,6 +134,10 @@ func (p *Protection) RequirePermission(required rbac.Permission) gin.HandlerFunc
 		}
 
 		_, authenticated := rbac.CurrentUserSessionFromContext(ctx.Request.Context())
+		if p.authz != nil && p.mode != authz.ModeGate {
+			// The checks inside handlers and use cases follow the same mode (authz.Decide).
+			ctx.Request = ctx.Request.WithContext(authz.WithGuard(ctx.Request.Context(), authz.NewGuard(p.mode, p.authz)))
+		}
 		legacyAllowed := rbac.HasPermissionInContext(ctx.Request.Context(), required) ||
 			(!authenticated && rbac.RolePublic.HasPermission(required))
 		refused, after := p.keyGate(ctx, required, legacyAllowed)

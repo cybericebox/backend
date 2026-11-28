@@ -311,9 +311,9 @@ func Run(cfg *config.Config) {
 
 	// ── delivery ──
 	// The key check of AUTHZ_MODE compare and keys: the grants of the database, cached per access_version.
-	var authorizer authz.Authorizer
+	// Always built: GET /auth/access reads it in every mode; only compare and keys let it decide.
+	authorizer := authz.NewEvaluator(authz.NewCachedStore(accessGrantRepo.New(repo.Queries), 0), nil)
 	if mode, _ := authz.ParseMode(cfg.Auth.Authz.Mode); mode != authz.ModeGate {
-		authorizer = authz.NewEvaluator(authz.NewCachedStore(accessGrantRepo.New(repo.Queries), 0), nil)
 		log.Info().Str("mode", string(mode)).Msg("Access control: key check on")
 	}
 	ctrl := controller.NewController(

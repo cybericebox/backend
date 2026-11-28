@@ -1560,6 +1560,19 @@ func (h *Handler) bulkUpdateChallengeScoring(ctx *gin.Context) {
 	response.AbortWithData(ctx, gin.H{"updated": len(req.ChallengeIDs)})
 }
 
+// keyedManage is the optional port of a use case that decides a manage check by a named key (RequireManageEventFor).
+type keyedManage interface {
+	RequireManageEventFor(ctx context.Context, eventID, userID uuid.UUID, key authz.Key) error
+}
+
+// requireManageFor is RequireManageEvent for a decision that needs a more specific key than the route's.
+func (h *Handler) requireManageFor(ctx context.Context, eventID, userID uuid.UUID, key authz.Key) error {
+	if k, ok := h.useCase.(keyedManage); ok {
+		return k.RequireManageEventFor(ctx, eventID, userID, key)
+	}
+	return h.useCase.RequireManageEvent(ctx, eventID, userID)
+}
+
 func (h *Handler) requireManage(ctx *gin.Context) {
 	id, ok := parseEventID(ctx)
 	if !ok {
@@ -1605,10 +1618,30 @@ func (h *Handler) requireExport(ctx *gin.Context) {
 }
 
 func (h *Handler) canExport(ctx *gin.Context, eventID uuid.UUID, claims rbac.Claims) error {
-	if claims.Role.HasPermission(rbac.PermEventsWrite) {
-		return nil
+	return h.exportAccess(ctx, eventID, claims)
+}
+
+// exportAccess is the export rule: owner, write moderators and platform admins (events.write) today; the key
+// event.export under AUTHZ_MODE keys. The route's declaration does not answer it (it is asked on routes declared with
+// other keys too, for the CanExport flag).
+func (h *Handler) exportAccess(ctx *gin.Context, eventID uuid.UUID, claims rbac.Claims) error {
+	allowed, err := authz.Decide(ctx.Request.Context(), "event.canExport", func() (bool, error) {
+		if claims.Role.HasPermission(rbac.PermEventsWrite) {
+			return true, nil
+		}
+		err := h.useCase.RequireManageEvent(ctx, eventID, claims.UserID)
+		if err != nil && !errors.Is(err, eventManagerModel.ErrEventManagementForbidden.Err()) {
+			return false, err
+		}
+		return err == nil, nil
+	}, func(k authz.Holds) (bool, error) { return k.Event(authz.EventExport, eventID) })
+	if err != nil {
+		return err
 	}
-	return h.useCase.RequireManageEvent(ctx, eventID, claims.UserID)
+	if !allowed {
+		return eventManagerModel.ErrEventManagementForbidden.Err()
+	}
+	return nil
 }
 
 func (h *Handler) requireRead(ctx *gin.Context) {
@@ -1652,8 +1685,12 @@ func (h *Handler) getManagementAccess(ctx *gin.Context) {
 		return
 	}
 	// CanExport: the CSV exports and report downloads, the same rule as requireExport and the analytics export level.
-	canExport := err == nil || claims.Role.HasPermission(rbac.PermEventsWrite)
-	response.AbortWithData(ctx, gin.H{"CanManage": err == nil, "CanExport": canExport, "InfrastructureAllowed": event.InfrastructureAllowed})
+	exportErr := h.exportAccess(ctx, id, claims)
+	if exportErr != nil && !errors.Is(exportErr, eventManagerModel.ErrEventManagementForbidden.Err()) {
+		response.AbortWithError(ctx, exportErr)
+		return
+	}
+	response.AbortWithData(ctx, gin.H{"CanManage": err == nil, "CanExport": exportErr == nil, "InfrastructureAllowed": event.InfrastructureAllowed})
 }
 
 // list godoc

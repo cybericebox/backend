@@ -8,6 +8,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/dashboardRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/platformAnalyticsRepo"
 	"github.com/cybericebox/backend/internal/model"
@@ -124,8 +125,36 @@ func New(store Store, infra Infra) *Dashboard {
 // SetClock replaces the clock (tests).
 func (d *Dashboard) SetClock(now func() time.Time) { d.now = now }
 
+// allowed is the block gate: today's permission, the key of the block under AUTHZ_MODE keys.
 func allowed(ctx context.Context, permission rbac.Permission) bool {
-	return rbac.HasPermissionInContext(ctx, permission)
+	return authz.PlatformKey(ctx, "adminDashboard."+string(permission), rbac.HasPermissionInContext(ctx, permission), blockKeys[permission])
+}
+
+// blockKeys is the key of each dashboard block's permission.
+var blockKeys = map[rbac.Permission]authz.Key{
+	rbac.PermEventsRead:              authz.EventsRead,
+	rbac.PermInfrastructureRead:      authz.InfrastructureRead,
+	rbac.PermExercisesElevationsRead: authz.ExercisesElevationsRead,
+	rbac.PermPlatformErrorsRead:      authz.PlatformErrorsRead,
+	rbac.PermAnalyticsRead:           authz.AnalyticsRead,
+	rbac.PermUsersRead:               authz.UsersRead,
+}
+
+// SeesAny reports whether the caller may open the dashboard: any block key (today the admin-tier roles).
+func SeesAny(ctx context.Context) bool {
+	claims, ok := rbac.CurrentUserSessionFromContext(ctx)
+	if !ok {
+		return false
+	}
+	return authz.DecideBool(ctx, "adminDashboard.tier", claims.Role.IsAdminTier(), func(h authz.Holds) (bool, error) {
+		for _, k := range blockKeys {
+			held, err := h.Platform(k)
+			if err != nil || held {
+				return held, err
+			}
+		}
+		return false, nil
+	})
 }
 
 // GetAdminDashboard builds the blocks the caller may see.

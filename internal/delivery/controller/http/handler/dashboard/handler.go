@@ -111,8 +111,7 @@ func (h *Handler) Init(router *gin.RouterGroup) {
 
 // requireAdminTier lets only the admin roles in: an ordinary account has no dashboard.
 func (h *Handler) requireAdminTier(ctx *gin.Context) {
-	claims, ok := rbac.CurrentUserSessionFromContext(ctx.Request.Context())
-	if !ok || !claims.Role.IsAdminTier() {
+	if !adminDashboard.SeesAny(ctx.Request.Context()) {
 		response.AbortWithForbidden(ctx)
 		return
 	}

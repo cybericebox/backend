@@ -13,6 +13,15 @@ import (
 	"github.com/cybericebox/backend/internal/model/rbac"
 )
 
+// eventIDOf is the event the declaration's scope names in the path (uuid.Nil when it names none).
+func eventIDOf(ctx *gin.Context, decl authz.Decl) uuid.UUID {
+	if kind := decl.Scope.Kind(); kind == "event" || kind == "own-team" {
+		id, _ := uuid.FromString(ctx.Param(decl.Scope.Param()))
+		return id
+	}
+	return uuid.Nil
+}
+
 // decideKeys runs the key check of the route's declaration for the request (authz.Admit).
 func (p *Protection) decideKeys(ctx *gin.Context, decl authz.Decl) (authz.Admission, error) {
 	s := authz.Subject{}
@@ -51,6 +60,9 @@ func (p *Protection) keyGate(ctx *gin.Context, required rbac.Permission, legacyA
 			return true, nil
 		}
 		return !legacyAllowed, nil
+	}
+	if g := authz.GuardFrom(ctx.Request.Context()); g != nil {
+		g.SetRoute(authz.RouteDecision{Set: true, EventID: eventIDOf(ctx, decl), Allowed: d.Allowed, Conclusive: d.Conclusive})
 	}
 	if p.mode == authz.ModeKeys {
 		// An inconclusive check (a relation the use case checks, an event the path does not name) falls back to the

@@ -14,10 +14,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/mock/gomock"
 
+	"github.com/cybericebox/backend/internal/authz"
+	"github.com/cybericebox/backend/internal/authz/authztest"
 	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
 	postgresMocks "github.com/cybericebox/backend/internal/delivery/repository/postgres/mocks"
 	eventModel "github.com/cybericebox/backend/internal/model/event"
 	eventConfigModel "github.com/cybericebox/backend/internal/model/eventConfig"
+	"github.com/cybericebox/backend/internal/model/rbac"
 	event "github.com/cybericebox/backend/internal/useCase/event"
 )
 
@@ -718,4 +721,43 @@ func TestRequireEventWritable_LiveEventPasses(t *testing.T) {
 	if err := uc.RequireEventWritable(context.Background(), id); err != nil {
 		t.Fatalf("a live event must stay writable, got %v", err)
 	}
+}
+
+// Data key that gates (A.3 #94): an archived event is deleted only by a holder of events.archived.read; for anyone else
+// the event is absent. The gate mode asks nothing more than today.
+func TestDeleteEvent_ArchivedEventNeedsTheArchivedKey(t *testing.T) {
+	past := time.Now().Add(-48 * time.Hour)
+	archivedRow := func(id uuid.UUID) postgres.Event {
+		return postgres.Event{
+			ID: id, Tag: "old", Name: "Old", AvailableFrom: past.Add(-96 * time.Hour), PublishAt: past.Add(-96 * time.Hour),
+			StartAt: past.Add(-72 * time.Hour), FinishAt: pgtype.Timestamptz{Time: past.Add(-60 * time.Hour), Valid: true},
+			ArchiveAt: pgtype.Timestamptz{Time: past, Valid: true}, WithdrawAt: pgtype.Timestamptz{Time: past.Add(time.Hour), Valid: true},
+			CreatedAt: past.Add(-96 * time.Hour),
+		}
+	}
+	user := uuid.Must(uuid.NewV7())
+
+	// A caller without events.archived.read: the keys mode answers not found and deletes nothing (the mock has no
+	// expectation for the deletion calls).
+	ctrl := gomock.NewController(t)
+	q := newFormGateMock(ctrl)
+	uc := newUC(q)
+	id := uuid.Must(uuid.NewV7())
+	q.EXPECT().GetEventByID(gomock.Any(), id).Return(archivedRow(id), nil)
+	ctx := authztest.Context(context.Background(), authz.ModeKeys, authztest.Platform(authz.CatalogManager), user, rbac.RoleUser)
+	if err := uc.DeleteEvent(ctx, id); !errors.Is(err, eventModel.ErrEventNotFound.Err()) {
+		t.Fatalf("want ErrEventNotFound, got %v", err)
+	}
+
+	// A holder (admin) goes on to delete.
+	ctrl = gomock.NewController(t)
+	q = newFormGateMock(ctrl)
+	uc = newUC(q)
+	id = uuid.Must(uuid.NewV7())
+	q.EXPECT().GetEventByID(gomock.Any(), id).Return(archivedRow(id), nil)
+	q.EXPECT().ArchiveEventExercises(gomock.Any(), gomock.Any()).Return(nil)
+	q.EXPECT().QueueEventLabGroupCleanup(gomock.Any(), gomock.Any()).Return(int64(0), nil)
+	q.EXPECT().DeleteEvent(gomock.Any(), id).Return(int64(0), nil)
+	ctx = authztest.Context(context.Background(), authz.ModeKeys, authztest.Platform(authz.Admin), user, rbac.RoleAdmin)
+	_ = uc.DeleteEvent(ctx, id)
 }

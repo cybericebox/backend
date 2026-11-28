@@ -2,6 +2,7 @@ package event
 
 import (
 	"context"
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/exerciseRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/labBindingRepo"
 	"slices"
@@ -411,6 +412,15 @@ func (u *EventUseCase) ArchiveEvent(ctx context.Context, id uuid.UUID, updatedBy
 // in the same transaction (never deleted); the owner pointer is then nulled by
 // the foreign key. Route gate: events.write.
 func (u *EventUseCase) DeleteEvent(ctx context.Context, id uuid.UUID) error {
+	// Data key that gates (A.3 #94): an archived event is deleted only by a holder of events.archived.read. Today
+	// events.write is enough; under AUTHZ_MODE keys the event is absent for the others.
+	if authz.Active(ctx) {
+		if e, getErr := u.events.GetByID(ctx, id); getErr == nil && e.Status(time.Now()) == eventModel.EventArchivedStatus {
+			if !authz.PlatformKey(ctx, "events.delete.archived", true, authz.EventsArchivedRead) {
+				return eventModel.ErrEventNotFound.Err()
+			}
+		}
+	}
 	if u.uow == nil {
 		return model.ErrPlatform.WithMessage("Event transaction is not configured").Err()
 	}

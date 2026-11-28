@@ -8,6 +8,8 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
+	"github.com/cybericebox/backend/internal/authz/authztest"
 	eventManagerModel "github.com/cybericebox/backend/internal/model/eventManager"
 	"github.com/cybericebox/backend/internal/model/rbac"
 	eventManager "github.com/cybericebox/backend/internal/useCase/eventManager"
@@ -123,5 +125,71 @@ func TestAssignedManagerAdminCanManage(t *testing.T) {
 	}
 	if err := uc.RequireRead(ctx, eventID, actor); err != nil {
 		t.Fatalf("RequireRead: %v", err)
+	}
+}
+
+// TestKeyChecksAgainstTheMembershipChecksForEveryRole runs RequireManage and RequireRead in the three modes for every
+// built-in role that exists today: the compare mode answers like the gate, the keys mode like the keys, and the keys
+// differ from the gate only where listed.
+func TestKeyChecksAgainstTheMembershipChecksForEveryRole(t *testing.T) {
+	event := uuid.Must(uuid.NewV7())
+	now := time.Date(2026, 9, 21, 12, 0, 0, 0, time.UTC)
+	type subject struct {
+		name       string
+		legacy     rbac.Role
+		store      authz.GrantStore
+		membership *eventManagerModel.Role
+		// today's answers, and the keys answers where they differ
+		manage, read         bool
+		keysManage, keysRead bool
+	}
+	owner, moderator, viewer := eventManagerModel.RoleOwner, eventManagerModel.RoleManager, eventManagerModel.RoleViewer
+	subjects := []subject{
+		{"event_owner", rbac.RoleUser, authztest.AtEvent(event, authz.EventOwner), &owner, true, true, true, true},
+		{"event_moderator", rbac.RoleUser, authztest.AtEvent(event, authz.EventModerator), &moderator, true, true, true, true},
+		{"event_observer", rbac.RoleUser, authztest.AtEvent(event, authz.EventObserver), &viewer, false, true, false, true},
+		{"admin", rbac.RoleAdmin, authztest.Platform(authz.Admin), nil, false, true, false, true},
+		{"admin_viewer", rbac.RoleAdminViewer, authztest.Platform(authz.AdminViewer), nil, false, true, false, true},
+		// super_admin holds "*": the keys reach manage in every event, the membership check asks for a membership.
+		{"super_admin", rbac.RoleSuperAdmin, authztest.Platform(authz.SuperAdmin), nil, false, true, true, true},
+		{"user", rbac.RoleUser, authztest.Store{}, nil, false, false, false, false},
+	}
+	for _, s := range subjects {
+		user := uuid.Must(uuid.NewV7())
+		members := map[string]eventManagerModel.EventManager{}
+		if s.membership != nil {
+			m, _ := eventManagerModel.New(event, user, *s.membership, now)
+			members[managerKey(event, user)] = m
+		}
+		uc := eventManager.NewAccessUseCase(fakeMemberships{members: members})
+		for _, mode := range []authz.Mode{authz.ModeGate, authz.ModeCompare, authz.ModeKeys} {
+			ctx := authztest.Context(context.Background(), mode, s.store, user, s.legacy)
+			wantManage, wantRead := s.manage, s.read
+			if mode == authz.ModeKeys {
+				wantManage, wantRead = s.keysManage, s.keysRead
+			}
+			if got := uc.RequireManage(ctx, event, user) == nil; got != wantManage {
+				t.Errorf("%s %s: RequireManage %v, want %v", s.name, mode, got, wantManage)
+			}
+			if got := uc.RequireRead(ctx, event, user) == nil; got != wantRead {
+				t.Errorf("%s %s: RequireRead %v, want %v", s.name, mode, got, wantRead)
+			}
+			// Another event: nobody holds anything there by membership; platform reach stays.
+			other := uuid.Must(uuid.NewV7())
+			if mode == authz.ModeKeys && s.membership != nil && uc.RequireRead(ctx, other, user) == nil {
+				t.Errorf("%s: an event grant reaches another event", s.name)
+			}
+		}
+	}
+}
+
+// A check made for a user other than the caller never asks the keys (the key check speaks for the caller only).
+func TestKeyChecksSpeakForTheCallerOnly(t *testing.T) {
+	event := uuid.Must(uuid.NewV7())
+	caller, other := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	uc := eventManager.NewAccessUseCase(fakeMemberships{})
+	ctx := authztest.Context(context.Background(), authz.ModeKeys, authztest.Platform(authz.SuperAdmin), caller, rbac.RoleSuperAdmin)
+	if err := uc.RequireManage(ctx, event, other); err == nil {
+		t.Fatal("the caller's keys opened a check for another user")
 	}
 }

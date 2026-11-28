@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
 
+	"github.com/cybericebox/backend/internal/authz"
 	authModel "github.com/cybericebox/backend/internal/model/auth"
 	eventManagerModel "github.com/cybericebox/backend/internal/model/eventManager"
 	"github.com/cybericebox/backend/internal/model/rbac"
@@ -22,15 +23,19 @@ func SeesEventPersonalData(
 	if !ok {
 		return false, nil
 	}
-	if claims.Role.HasPermission(rbac.PermEventsRead) {
-		return true, nil
-	}
-	err := requireManage(ctx.Request.Context(), eventID, claims.UserID)
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, eventManagerModel.ErrEventManagementForbidden.Err()) || errors.Is(err, authModel.ErrInsufficientPermission.Err()) {
-		return false, nil
-	}
-	return false, err
+	// event.personal-data.read decides under AUTHZ_MODE keys: the owner, the moderators, the platform roles that hold it
+	// in every event; the observer does not.
+	return authz.Decide(ctx.Request.Context(), "event.personalData", func() (bool, error) {
+		if claims.Role.HasPermission(rbac.PermEventsRead) {
+			return true, nil
+		}
+		err := requireManage(ctx.Request.Context(), eventID, claims.UserID)
+		if err == nil {
+			return true, nil
+		}
+		if errors.Is(err, eventManagerModel.ErrEventManagementForbidden.Err()) || errors.Is(err, authModel.ErrInsufficientPermission.Err()) {
+			return false, nil
+		}
+		return false, err
+	}, func(h authz.Holds) (bool, error) { return h.Event(authz.EventPersonalDataRead, eventID) })
 }
