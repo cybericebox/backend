@@ -126,7 +126,7 @@ func querySections(t *testing.T, path string) map[string]string {
 	return out
 }
 
-var privateTables = regexp.MustCompile(`fairplay_address_evidence|fairplay_address_footprints`)
+var privateTables = regexp.MustCompile(`fairplay_address_evidence|fairplay_address_footprints|fairplay_venue_networks`)
 
 // The staff read selects the findings table only: no evidence, no footprint, no address column.
 func TestStaffQueryReadsNoPrivateTable(t *testing.T) {
@@ -185,7 +185,9 @@ func TestPrivateTablesAreNamedOnlyWhereTheyBelong(t *testing.T) {
 	// Within fairplay.sql the evidence is read by the admin evidence read and the person's export only.
 	allowedEvidence := map[string]bool{
 		"RefreshFairplayEvidence": true, "ListFairplayEvidenceForAdmin": true, "ExportUserFairplayEvidence": true,
-		"PurgeFairplayEvidence": true, "ListFairplayFootprints": true, "RefreshFairplayFootprints": true, "PurgeFairplayFootprints": true,
+		"PurgeFairplayEvidence": true, "ListFairplayFootprints": true, "PurgeFairplayFootprints": true,
+		"RefreshFairplaySubmissionFootprints": true, "RefreshFairplayLabFootprints": true,
+		"ListFairplayVenueNetworks": true, "AddFairplayVenueNetworks": true, "PurgeFairplayVenueNetworks": true,
 	}
 	for name, body := range querySections(t, "../../delivery/repository/postgres/queries/fairplay.sql") {
 		if privateTables.MatchString(body) && !allowedEvidence[name] {
@@ -197,7 +199,7 @@ func TestPrivateTablesAreNamedOnlyWhereTheyBelong(t *testing.T) {
 // Go code outside the fairplay package, the retention and export repositories and the handler reads the private queries through
 // nothing: no other package names them.
 func TestPrivateQueriesAreCalledOnlyWhereTheyBelong(t *testing.T) {
-	private := regexp.MustCompile(`\b(ListFairplayFootprints|RefreshFairplayFootprints|RefreshFairplayEvidence|ListFairplayEvidenceForAdmin|ExportUserFairplayEvidence|PurgeFairplayEvidence|PurgeFairplayFootprints)\b`)
+	private := regexp.MustCompile(`\b(ListFairplayFootprints|RefreshFairplaySubmissionFootprints|RefreshFairplayLabFootprints|ListFairplayVenueNetworks|AddFairplayVenueNetworks|PurgeFairplayVenueNetworks|RefreshFairplayEvidence|ListFairplayEvidenceForAdmin|ExportUserFairplayEvidence|PurgeFairplayEvidence|PurgeFairplayFootprints)\b`)
 	allowed := []string{
 		"/internal/useCase/fairplay/", "/internal/delivery/repository/retentionRepo/", "/internal/delivery/repository/userExportRepo/",
 		"/internal/delivery/controller/http/handler/fairplay/", "/internal/delivery/repository/postgres/",

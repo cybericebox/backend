@@ -26,6 +26,7 @@ type Queries interface {
 	PurgeFairplayEvidence(context.Context, postgres.PurgeFairplayEvidenceParams) (int64, error)
 	PurgeFairplayFootprints(context.Context, postgres.PurgeFairplayFootprintsParams) (int64, error)
 	PurgeFairplayFindings(context.Context, postgres.PurgeFairplayFindingsParams) (int64, error)
+	PurgeFairplayVenueNetworks(context.Context, postgres.PurgeFairplayVenueNetworksParams) (int64, error)
 	PurgeEventLabObservations(context.Context, postgres.PurgeEventLabObservationsParams) (int64, error)
 	PurgeRolledUpEventLabObservations(context.Context, postgres.PurgeRolledUpEventLabObservationsParams) (int64, error)
 	PurgePlatformLabCapacityObservations(context.Context, postgres.PurgePlatformLabCapacityObservationsParams) (int64, error)
@@ -112,7 +113,11 @@ func (r *Repository) PurgeFairplayAddresses(ctx context.Context, seenBefore time
 		return evidence, err
 	}
 	findings, err := r.q.PurgeFairplayFindings(ctx, postgres.PurgeFairplayFindingsParams{UpdatedBefore: seenBefore, BatchSize: batchSize})
-	return max(evidence, footprints, findings), err
+	if err != nil {
+		return max(evidence, footprints), err
+	}
+	venues, err := r.q.PurgeFairplayVenueNetworks(ctx, postgres.PurgeFairplayVenueNetworksParams{FoundBefore: seenBefore, BatchSize: batchSize})
+	return max(evidence, footprints, findings, venues), err
 }
 
 func (r *Repository) PurgeEventLabObservations(ctx context.Context, observedBefore time.Time, batchSize int32) (int64, error) {

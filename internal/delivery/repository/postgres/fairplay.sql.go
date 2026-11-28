@@ -12,6 +12,25 @@ import (
 	"github.com/gofrs/uuid"
 )
 
+const addFairplayVenueNetworks = `-- name: AddFairplayVenueNetworks :exec
+INSERT INTO fairplay_venue_networks (event_id, network, found_at)
+SELECT $1, n, $2::timestamptz
+FROM unnest($3::text[]) AS n
+ON CONFLICT (event_id, network) DO NOTHING
+`
+
+type AddFairplayVenueNetworksParams struct {
+	EventID  uuid.UUID `json:"event_id"`
+	FoundAt  time.Time `json:"found_at"`
+	Networks []string  `json:"networks"`
+}
+
+// A venue network found once stays a venue of the event.
+func (q *Queries) AddFairplayVenueNetworks(ctx context.Context, arg AddFairplayVenueNetworksParams) error {
+	_, err := q.db.Exec(ctx, addFairplayVenueNetworks, arg.EventID, arg.FoundAt, arg.Networks)
+	return err
+}
+
 const exportUserFairplayEvidence = `-- name: ExportUserFairplayEvidence :many
 SELECT v.finding_id, v.surface, v.address, v.network, v.first_seen_at, v.last_seen_at, v.touches
 FROM fairplay_address_evidence v
@@ -124,32 +143,53 @@ func (q *Queries) ExportUserFairplayFindings(ctx context.Context, userID uuid.UU
 	return items, nil
 }
 
-const listFairplayBehaviourPairs = `-- name: ListFairplayBehaviourPairs :many
-SELECT LEAST(a.event_team_id, b.event_team_id)::uuid AS team_a,
-       GREATEST(a.event_team_id, b.event_team_id)::uuid AS team_b,
-       'shared_wrong'::text AS reason
-FROM challenge_attempts a
-         JOIN team_challenges ta ON ta.id = a.team_challenge_id
-         JOIN challenge_attempts b ON b.event_id = a.event_id AND b.event_team_id > a.event_team_id AND NOT b.correct
-         JOIN team_challenges tb ON tb.id = b.team_challenge_id AND tb.event_challenge_id = ta.event_challenge_id
-WHERE a.event_id = $1
-  AND NOT a.correct
-  AND length(btrim(a.answer)) >= 6
-  AND lower(btrim(a.answer)) = lower(btrim(b.answer))
-GROUP BY 1, 2
-UNION
-SELECT LEAST(ta.event_team_id, tb.event_team_id)::uuid,
-       GREATEST(ta.event_team_id, tb.event_team_id)::uuid,
-       'follows_solve'::text
-FROM team_challenge_solves sa
-         JOIN team_challenges ta ON ta.id = sa.team_challenge_id
-         JOIN team_challenges tb ON tb.event_id = ta.event_id AND tb.event_challenge_id = ta.event_challenge_id
-    AND tb.event_team_id > ta.event_team_id
-         JOIN team_challenge_solves sb ON sb.team_challenge_id = tb.id
-WHERE ta.event_id = $1
-  AND abs(extract(epoch FROM (sa.solved_at - sb.solved_at))) <= 60
-GROUP BY 1, 2
+const fairplayFindingExists = `-- name: FairplayFindingExists :one
+SELECT EXISTS (SELECT 1 FROM fairplay_address_findings WHERE id = $1)::boolean
 `
+
+func (q *Queries) FairplayFindingExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, fairplayFindingExists, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listFairplayBehaviourPairs = `-- name: ListFairplayBehaviourPairs :many
+(SELECT LEAST(a.event_team_id, b.event_team_id)::uuid AS team_a,
+        GREATEST(a.event_team_id, b.event_team_id)::uuid AS team_b,
+        'shared_wrong'::text AS reason
+ FROM challenge_attempts a
+          JOIN team_challenges ta ON ta.id = a.team_challenge_id
+          JOIN challenge_attempts b ON b.event_id = a.event_id AND b.event_team_id > a.event_team_id AND NOT b.correct
+          JOIN team_challenges tb ON tb.id = b.team_challenge_id AND tb.event_challenge_id = ta.event_challenge_id
+ WHERE a.event_id = $1
+   AND a.created_at >= $2::timestamptz
+   AND b.created_at >= $2::timestamptz
+   AND NOT a.correct
+   AND length(btrim(a.answer)) >= 6
+   AND lower(btrim(a.answer)) = lower(btrim(b.answer))
+ GROUP BY 1, 2
+ LIMIT 1000)
+UNION
+(SELECT LEAST(ta.event_team_id, tb.event_team_id)::uuid,
+        GREATEST(ta.event_team_id, tb.event_team_id)::uuid,
+        'follows_solve'::text
+ FROM team_challenge_solves sa
+          JOIN team_challenges ta ON ta.id = sa.team_challenge_id
+          JOIN team_challenges tb ON tb.event_id = ta.event_id AND tb.event_challenge_id = ta.event_challenge_id
+     AND tb.event_team_id > ta.event_team_id
+          JOIN team_challenge_solves sb ON sb.team_challenge_id = tb.id
+ WHERE ta.event_id = $1
+   AND sa.solved_at >= $2::timestamptz
+   AND abs(extract(epoch FROM (sa.solved_at - sb.solved_at))) <= 60
+ GROUP BY 1, 2
+ LIMIT 1000)
+`
+
+type ListFairplayBehaviourPairsParams struct {
+	EventID uuid.UUID `json:"event_id"`
+	Since   time.Time `json:"since"`
+}
 
 type ListFairplayBehaviourPairsRow struct {
 	TeamA  uuid.UUID `json:"team_a"`
@@ -158,9 +198,10 @@ type ListFairplayBehaviourPairsRow struct {
 }
 
 // Pairs of teams of the event whose play also matches: the same wrong answer (normalized, at least 6 characters) to the
-// same task, or solves of the same task within 60 seconds (the signals of anti-cheat.md). team_a < team_b.
-func (q *Queries) ListFairplayBehaviourPairs(ctx context.Context, eventID uuid.UUID) ([]ListFairplayBehaviourPairsRow, error) {
-	rows, err := q.db.Query(ctx, listFairplayBehaviourPairs, eventID)
+// same task, or solves of the same task within 60 seconds (the signals of anti-cheat.md). team_a < team_b. Bounded: only
+// what happened after since, and at most 1000 pairs of each kind.
+func (q *Queries) ListFairplayBehaviourPairs(ctx context.Context, arg ListFairplayBehaviourPairsParams) ([]ListFairplayBehaviourPairsRow, error) {
+	rows, err := q.db.Query(ctx, listFairplayBehaviourPairs, arg.EventID, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -189,9 +230,11 @@ FROM events e
          LEFT JOIN fairplay_scan_state s ON s.event_id = e.id
 WHERE e.lifecycle_configured
   AND e.start_at <= $1::timestamptz
-  AND COALESCE(LEAST(e.manual_finished_at, e.finish_at), $1::timestamptz) > $2::timestamptz
-  AND (s.event_id IS NULL OR NOT s.finished_scanned)
-ORDER BY e.start_at DESC, e.id
+  AND (LEAST(e.manual_finished_at, e.finish_at) IS NULL
+    OR LEAST(e.manual_finished_at, e.finish_at) > $1::timestamptz
+    OR (LEAST(e.manual_finished_at, e.finish_at) > $2::timestamptz
+        AND NOT COALESCE(s.finished_scanned, false)))
+ORDER BY s.scanned_at ASC NULLS FIRST, e.start_at DESC, e.id
 LIMIT $3
 `
 
@@ -210,8 +253,9 @@ type ListFairplayEventsToScanRow struct {
 // Fair play: address-mismatch findings (platform/specs/fair-play-address-signals.md). The footprint and evidence tables are
 // private: only the fairplay use case, the retention job, the account purge and the person's data export touch them. The
 // staff reads (…ForStaff) select the findings table only and no address-like column (guard test in useCase/fairplay).
-// Started events the scan still has work for: a running one on every pass, a finished one until its last pass is done.
-// An event that finished longer ago than the address retention is not scanned (its raw addresses are gone).
+// Started events the scan still has work for: a running one on every pass, a finished one once more after its end and only
+// until not_before (a few days): then its addresses are no longer compared. Round-robin: the event scanned longest ago comes
+// first, so a long list never starves an event.
 func (q *Queries) ListFairplayEventsToScan(ctx context.Context, arg ListFairplayEventsToScanParams) ([]ListFairplayEventsToScanRow, error) {
 	rows, err := q.db.Query(ctx, listFairplayEventsToScan, arg.Now, arg.NotBefore, arg.RowLimit)
 	if err != nil {
@@ -566,6 +610,33 @@ func (q *Queries) ListFairplayPriorAddresses(ctx context.Context, arg ListFairpl
 	return items, nil
 }
 
+const listFairplayVenueNetworks = `-- name: ListFairplayVenueNetworks :many
+SELECT network
+FROM fairplay_venue_networks
+WHERE event_id = $1
+ORDER BY network
+`
+
+func (q *Queries) ListFairplayVenueNetworks(ctx context.Context, eventID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listFairplayVenueNetworks, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var network string
+		if err := rows.Scan(&network); err != nil {
+			return nil, err
+		}
+		items = append(items, network)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markFairplayEventScanned = `-- name: MarkFairplayEventScanned :exec
 INSERT INTO fairplay_scan_state (event_id, scanned_at, finished_scanned)
 VALUES ($1, $2, $3)
@@ -655,6 +726,29 @@ func (q *Queries) PurgeFairplayFootprints(ctx context.Context, arg PurgeFairplay
 	return result.RowsAffected(), nil
 }
 
+const purgeFairplayVenueNetworks = `-- name: PurgeFairplayVenueNetworks :execrows
+DELETE FROM fairplay_venue_networks
+WHERE ctid IN (SELECT v.ctid
+               FROM fairplay_venue_networks v
+               WHERE v.found_at < $1
+               ORDER BY v.found_at
+               LIMIT $2
+               FOR UPDATE SKIP LOCKED)
+`
+
+type PurgeFairplayVenueNetworksParams struct {
+	FoundBefore time.Time `json:"found_before"`
+	BatchSize   int32     `json:"batch_size"`
+}
+
+func (q *Queries) PurgeFairplayVenueNetworks(ctx context.Context, arg PurgeFairplayVenueNetworksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeFairplayVenueNetworks, arg.FoundBefore, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const refreshFairplayEvidence = `-- name: RefreshFairplayEvidence :execrows
 WITH gone AS (
     DELETE FROM fairplay_address_evidence WHERE finding_id = $1
@@ -708,58 +802,126 @@ func (q *Queries) RefreshFairplayEvidence(ctx context.Context, arg RefreshFairpl
 	return result.RowsAffected(), nil
 }
 
-const refreshFairplayFootprints = `-- name: RefreshFairplayFootprints :execrows
-WITH raw AS (SELECT a.user_id,
-                    a.event_team_id AS team_id,
-                    'submission'::text AS surface,
-                    network(set_masklen(a.ip::inet, CASE family(a.ip::inet) WHEN 4 THEN 24 ELSE 48 END))::text AS network,
-                    a.created_at AS first_at,
-                    a.created_at AS last_at,
-                    1 AS touches
-             FROM challenge_attempts a
-                      JOIN event_teams t ON t.id = a.event_team_id AND NOT t.moderators
-             WHERE a.event_id = $1
-               AND a.ip IS NOT NULL
-             UNION ALL
-             SELECT l.user_id,
-                    l.event_team_id,
-                    l.surface,
-                    network(set_masklen(l.address::inet, CASE family(l.address::inet) WHEN 4 THEN 24 ELSE 48 END))::text,
-                    l.first_seen_at,
-                    l.last_seen_at,
-                    1
-             FROM lab_client_addresses l
-                      JOIN event_teams t ON t.id = l.event_team_id AND NOT t.moderators
-             WHERE l.event_id = $1),
-     fresh AS (SELECT user_id,
-                      (array_agg(team_id))[1] AS team_id,
-                      surface,
-                      network,
-                      min(first_at) AS first_at,
-                      max(last_at) AS last_at,
-                      sum(touches)::int AS touches
-               FROM raw
-               GROUP BY user_id, surface, network)
-INSERT
-INTO fairplay_address_footprints (event_id, user_id, team_id, surface, network, first_seen_at, last_seen_at, touches)
-SELECT $1, user_id, team_id, surface, network, first_at, last_at, touches
-FROM fresh
-ON CONFLICT (event_id, user_id, surface, network) DO UPDATE
-    SET team_id       = EXCLUDED.team_id,
-        first_seen_at = LEAST(fairplay_address_footprints.first_seen_at, EXCLUDED.first_seen_at),
-        last_seen_at  = GREATEST(fairplay_address_footprints.last_seen_at, EXCLUDED.last_seen_at),
-        touches       = GREATEST(fairplay_address_footprints.touches, EXCLUDED.touches)
+const refreshFairplayLabFootprints = `-- name: RefreshFairplayLabFootprints :one
+WITH st AS (SELECT COALESCE(max(labs_cursor), 'epoch'::timestamptz) AS after
+            FROM fairplay_scan_state s0
+            WHERE s0.event_id = $1),
+     labrows AS (SELECT l.user_id,
+                        l.event_team_id AS team_id,
+                        l.surface,
+                        network(set_masklen(l.address::inet, CASE family(l.address::inet) WHEN 4 THEN 24 ELSE 48 END))::text AS network,
+                        l.first_seen_at,
+                        l.last_seen_at
+                 FROM lab_client_addresses l
+                          JOIN event_teams t ON t.id = l.event_team_id AND NOT t.moderators
+                 WHERE l.event_id = $1),
+     changed AS (SELECT DISTINCT r.user_id, r.surface, r.network
+                 FROM labrows r
+                          CROSS JOIN st
+                 WHERE r.last_seen_at > st.after),
+     fresh AS (SELECT r.user_id,
+                      (array_agg(r.team_id))[1] AS team_id,
+                      r.surface,
+                      r.network,
+                      min(r.first_seen_at) AS first_at,
+                      max(r.last_seen_at) AS last_at,
+                      count(*)::int AS touches
+               FROM labrows r
+                        JOIN changed c ON c.user_id = r.user_id AND c.surface = r.surface AND c.network = r.network
+               GROUP BY r.user_id, r.surface, r.network),
+     up AS (
+         INSERT INTO fairplay_address_footprints (event_id, user_id, team_id, surface, network, first_seen_at, last_seen_at, touches)
+             SELECT $1, user_id, team_id, surface, network, first_at, last_at, touches
+             FROM fresh
+             ON CONFLICT (event_id, user_id, surface, network) DO UPDATE
+                 SET team_id       = EXCLUDED.team_id,
+                     first_seen_at = LEAST(fairplay_address_footprints.first_seen_at, EXCLUDED.first_seen_at),
+                     last_seen_at  = GREATEST(fairplay_address_footprints.last_seen_at, EXCLUDED.last_seen_at),
+                     touches       = GREATEST(fairplay_address_footprints.touches, EXCLUDED.touches)
+                 WHERE fairplay_address_footprints.first_seen_at > EXCLUDED.first_seen_at
+                    OR fairplay_address_footprints.last_seen_at < EXCLUDED.last_seen_at
+                    OR fairplay_address_footprints.touches < EXCLUDED.touches
+                    OR fairplay_address_footprints.team_id <> EXCLUDED.team_id
+             RETURNING 1),
+     moved AS (
+         INSERT INTO fairplay_scan_state (event_id, scanned_at, finished_scanned, labs_cursor)
+             VALUES ($1, $2::timestamptz, false, $2::timestamptz)
+             ON CONFLICT (event_id) DO UPDATE
+                 SET labs_cursor = GREATEST(COALESCE(fairplay_scan_state.labs_cursor, EXCLUDED.labs_cursor), EXCLUDED.labs_cursor))
+SELECT count(*)::bigint
+FROM up
 `
 
-// The networks (IPv4 /24, IPv6 /48) every person of the event acted from, from the flag submissions and the laboratory
-// sightings. The moderators team is never counted. Monotonic upsert: a re-run, or a source row erased meanwhile, never
-// shrinks what is known.
-func (q *Queries) RefreshFairplayFootprints(ctx context.Context, eventID uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, refreshFairplayFootprints, eventID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type RefreshFairplayLabFootprintsParams struct {
+	EventID uuid.UUID `json:"event_id"`
+	Cursor  time.Time `json:"cursor"`
+}
+
+// The same for the laboratory sightings (web, console, VPN). A sighting row is widened in place by the laboratory, so the
+// footprints of the (person, surface, network) keys that changed after the cursor are recomputed exactly, and a row is
+// written only when it differs. The caller passes a cursor a little behind the clock: a repeat is harmless.
+func (q *Queries) RefreshFairplayLabFootprints(ctx context.Context, arg RefreshFairplayLabFootprintsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, refreshFairplayLabFootprints, arg.EventID, arg.Cursor)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const refreshFairplaySubmissionFootprints = `-- name: RefreshFairplaySubmissionFootprints :one
+WITH st AS (SELECT COALESCE(max(attempts_cursor), 'epoch'::timestamptz) AS after
+            FROM fairplay_scan_state s0
+            WHERE s0.event_id = $1),
+     raw AS (SELECT a.user_id,
+                    a.event_team_id AS team_id,
+                    network(set_masklen(a.ip::inet, CASE family(a.ip::inet) WHEN 4 THEN 24 ELSE 48 END))::text AS network,
+                    a.created_at
+             FROM challenge_attempts a
+                      JOIN event_teams t ON t.id = a.event_team_id AND NOT t.moderators
+                      CROSS JOIN st
+             WHERE a.event_id = $1
+               AND a.ip IS NOT NULL
+               AND a.created_at > st.after
+               AND a.created_at <= $2::timestamptz),
+     fresh AS (SELECT user_id,
+                      (array_agg(team_id))[1] AS team_id,
+                      network,
+                      min(created_at) AS first_at,
+                      max(created_at) AS last_at,
+                      count(*)::int AS touches
+               FROM raw
+               GROUP BY user_id, network),
+     up AS (
+         INSERT INTO fairplay_address_footprints (event_id, user_id, team_id, surface, network, first_seen_at, last_seen_at, touches)
+             SELECT $1, user_id, team_id, 'submission', network, first_at, last_at, touches
+             FROM fresh
+             ON CONFLICT (event_id, user_id, surface, network) DO UPDATE
+                 SET team_id       = EXCLUDED.team_id,
+                     first_seen_at = LEAST(fairplay_address_footprints.first_seen_at, EXCLUDED.first_seen_at),
+                     last_seen_at  = GREATEST(fairplay_address_footprints.last_seen_at, EXCLUDED.last_seen_at),
+                     touches       = fairplay_address_footprints.touches + EXCLUDED.touches
+             RETURNING 1),
+     moved AS (
+         INSERT INTO fairplay_scan_state (event_id, scanned_at, finished_scanned, attempts_cursor)
+             VALUES ($1, $2::timestamptz, false, $2::timestamptz)
+             ON CONFLICT (event_id) DO UPDATE
+                 SET attempts_cursor = GREATEST(COALESCE(fairplay_scan_state.attempts_cursor, EXCLUDED.attempts_cursor),
+                                                EXCLUDED.attempts_cursor))
+SELECT count(*)::bigint
+FROM up
+`
+
+type RefreshFairplaySubmissionFootprintsParams struct {
+	EventID uuid.UUID `json:"event_id"`
+	Until   time.Time `json:"until"`
+}
+
+// The networks (IPv4 /24, IPv6 /48) the people of the event submitted flags from, for the submissions created after the cursor and
+// up to until. The moderators team is never counted. The cursor moves in this statement, so a retry never counts a submission twice.
+func (q *Queries) RefreshFairplaySubmissionFootprints(ctx context.Context, arg RefreshFairplaySubmissionFootprintsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, refreshFairplaySubmissionFootprints, arg.EventID, arg.Until)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const upsertFairplayFinding = `-- name: UpsertFairplayFinding :one
@@ -787,6 +949,15 @@ ON CONFLICT (event_id, kind, subject_key) DO UPDATE
         window_to              = GREATEST(fairplay_address_findings.window_to, EXCLUDED.window_to),
         venue_network_excluded = fairplay_address_findings.venue_network_excluded OR EXCLUDED.venue_network_excluded,
         updated_at             = EXCLUDED.updated_at
+WHERE array_position(ARRAY ['info', 'notable', 'strong'], EXCLUDED.strength)
+          > array_position(ARRAY ['info', 'notable', 'strong'], fairplay_address_findings.strength)
+   OR EXCLUDED.distinct_networks > fairplay_address_findings.distinct_networks
+   OR EXCLUDED.submission_count > fairplay_address_findings.submission_count
+   OR EXCLUDED.lab_touch_count > fairplay_address_findings.lab_touch_count
+   OR EXCLUDED.window_from < fairplay_address_findings.window_from
+   OR EXCLUDED.window_to > fairplay_address_findings.window_to
+   OR NOT (EXCLUDED.user_ids <@ fairplay_address_findings.user_ids)
+   OR EXCLUDED.team_ids <> fairplay_address_findings.team_ids
 RETURNING id
 `
 
@@ -809,7 +980,9 @@ type UpsertFairplayFindingParams struct {
 	Now                  time.Time   `json:"now"`
 }
 
-// One finding per (event, kind, subject). A repeat refreshes the counts and the window and only raises the strength.
+// One finding per (event, kind, subject). A repeat refreshes the counts and the window and only raises the strength. It writes
+// (and returns the id) only when something grew or changed; a repeat that changes nothing returns no row, and the evidence is
+// left alone.
 func (q *Queries) UpsertFairplayFinding(ctx context.Context, arg UpsertFairplayFindingParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertFairplayFinding,
 		arg.ID,

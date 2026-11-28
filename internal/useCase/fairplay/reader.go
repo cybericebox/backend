@@ -22,6 +22,7 @@ type IReadRepository interface {
 	ListFairplayFindingsForStaff(context.Context, uuid.UUID) ([]postgres.ListFairplayFindingsForStaffRow, error)
 	ListFairplayFindingsForAdmin(context.Context, uuid.UUID) ([]postgres.ListFairplayFindingsForAdminRow, error)
 	ListFairplayEvidenceForAdmin(context.Context, uuid.UUID) ([]postgres.ListFairplayEvidenceForAdminRow, error)
+	FairplayFindingExists(context.Context, uuid.UUID) (bool, error)
 }
 
 // Findings serves the findings. The staff view carries no address, no network prefix and no hash (the guard test of this
@@ -54,6 +55,11 @@ type Evidence struct {
 	Network                 string
 	FirstSeenAt, LastSeenAt time.Time
 	Touches                 int
+}
+
+// FairplayFindingExists tells whether a finding with this id is recorded.
+func (r *Findings) FairplayFindingExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	return r.repo.FairplayFindingExists(ctx, id)
 }
 
 // StaffVisible reports whether event staff may see the findings (default off).

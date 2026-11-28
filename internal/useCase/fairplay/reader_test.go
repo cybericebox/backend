@@ -31,6 +31,10 @@ func (f *fakeReadRepo) ListFairplayFindingsForAdmin(context.Context, uuid.UUID) 
 	return nil, nil
 }
 
+func (f *fakeReadRepo) FairplayFindingExists(context.Context, uuid.UUID) (bool, error) {
+	return true, nil
+}
+
 func (f *fakeReadRepo) ListFairplayEvidenceForAdmin(context.Context, uuid.UUID) ([]postgres.ListFairplayEvidenceForAdminRow, error) {
 	return nil, nil
 }

@@ -26,12 +26,30 @@ CREATE INDEX fairplay_address_footprints_last_seen_idx ON fairplay_address_footp
 CREATE INDEX fairplay_address_footprints_user_idx ON fairplay_address_footprints (user_id);
 
 -- Where the scan of an event stands: it scans a running event on every pass and a finished one once more.
+-- The cursors say how far the sources are read: flag submissions by creation time, laboratory sightings by last seen. They move in
+-- the same statement that updates the footprints, so a retry never counts a submission twice.
 CREATE TABLE fairplay_scan_state
 (
     event_id         uuid        PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
     scanned_at       timestamptz NOT NULL,
-    finished_scanned boolean     NOT NULL
+    finished_scanned boolean     NOT NULL,
+    attempts_cursor  timestamptz,
+    labs_cursor      timestamptz
 );
+
+-- A venue network (one site that holds many participants of an offline event) found once stays a venue for that event, so a
+-- multi-day event and the pass after its end keep ignoring it. Private like the footprints: it holds a network.
+CREATE TABLE fairplay_venue_networks
+(
+    event_id uuid        NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+    network  text        NOT NULL,
+    found_at timestamptz NOT NULL,
+    PRIMARY KEY (event_id, network)
+);
+CREATE INDEX fairplay_venue_networks_found_idx ON fairplay_venue_networks (found_at);
+
+-- The prior addresses of a person (the scan tells a new network from a known one).
+CREATE INDEX challenge_attempts_user_ip_idx ON challenge_attempts (user_id, created_at) WHERE ip IS NOT NULL;
 
 CREATE TABLE fairplay_address_findings
 (

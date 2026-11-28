@@ -114,6 +114,11 @@ func TestFairplay_SharedNetworkFindingLifecycle(t *testing.T) {
 	}
 
 	// An account purge removes the person's evidence and footprints and the person link; the finding keeps teams and counts.
+	// A finding keyed by the person: the key must lose the id with the account.
+	rtExec(t, f.db, `INSERT INTO fairplay_address_findings (id, event_id, kind, strength, subject_key, reason, team_ids, user_ids,
+		window_from, window_to, created_at, updated_at)
+		VALUES ($1, $2, 'account_spread', 'notable', $3, 'fairplay.account_spread', '{}', ARRAY[$4::uuid], now(), now(), now(), now())`,
+		uuid.Must(uuid.NewV7()), f.eventID, "user:"+f.userA.String(), f.userA)
 	rtExec(t, f.db, `UPDATE users SET deleted_at = now() WHERE id = $1`, f.userA)
 	if n, purgeErr := f.db.Queries.PurgeDeletedAccountsPersonalData(ctx, postgres.PurgeDeletedAccountsPersonalDataParams{PurgedAt: f.scanAt, BatchSize: 10}); purgeErr != nil || n != 1 {
 		t.Fatalf("account purge = %d, %v; want 1 account", n, purgeErr)
@@ -126,6 +131,9 @@ func TestFairplay_SharedNetworkFindingLifecycle(t *testing.T) {
 	}
 	if n := rtCount(t, f.db, `SELECT count(*) FROM fairplay_address_findings WHERE $1 = ANY (user_ids)`, f.userA); n != 0 {
 		t.Fatalf("findings still naming the deleted person = %d, want 0", n)
+	}
+	if n := rtCount(t, f.db, `SELECT count(*) FROM fairplay_address_findings WHERE subject_key LIKE '%' || $1::text || '%'`, f.userA.String()); n != 0 {
+		t.Fatalf("findings whose key still holds the deleted person's id = %d, want 0", n)
 	}
 	if n := rtCount(t, f.db, `SELECT count(*) FROM fairplay_address_findings WHERE cardinality(team_ids) = 2 AND submission_count + lab_touch_count >= 3`); n != 1 {
 		t.Fatalf("the finding must keep its teams and counts, got %d", n)

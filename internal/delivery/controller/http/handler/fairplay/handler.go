@@ -19,6 +19,7 @@ import (
 type IUseCase interface {
 	ListFairplayFindingsForAdmin(context.Context, uuid.UUID) ([]fairplayUseCase.StaffFinding, error)
 	ListFairplayEvidenceForAdmin(context.Context, uuid.UUID) ([]fairplayUseCase.Evidence, error)
+	FairplayFindingExists(context.Context, uuid.UUID) (bool, error)
 	RecordAdminAction(ctx context.Context, entry adminAuditUseCase.Entry) error
 }
 
@@ -128,16 +129,29 @@ func (h *Handler) evidence(c *gin.Context) {
 		response.AbortWithBadRequest(c, err)
 		return
 	}
+	exists, err := h.useCase.FairplayFindingExists(c.Request.Context(), findingID)
+	if err != nil {
+		response.AbortWithError(c, err)
+		return
+	}
+	if !exists {
+		response.AbortWithNotFound(c)
+		return
+	}
+	// A GET is not audited by the middleware; a read of addresses is written to the journal on purpose, and BEFORE the
+	// addresses are read: when the journal cannot be written nothing is returned (fail closed).
+	if auditErr := h.useCase.RecordAdminAction(c.Request.Context(), adminAuditUseCase.Entry{
+		ActorID: claims.UserID, Permission: string(rbac.PermPlatformAuditRead), Method: c.Request.Method, Route: c.FullPath(),
+		ResponseStatus: 200, Target: "fairplay-finding:" + findingID.String(),
+	}); auditErr != nil {
+		response.AbortWithError(c, auditErr)
+		return
+	}
 	rows, err := h.useCase.ListFairplayEvidenceForAdmin(c.Request.Context(), findingID)
 	if err != nil {
 		response.AbortWithError(c, err)
 		return
 	}
-	// A GET is not audited by the middleware; a read of addresses is written to the journal on purpose.
-	_ = h.useCase.RecordAdminAction(c.Request.Context(), adminAuditUseCase.Entry{
-		ActorID: claims.UserID, Permission: string(rbac.PermPlatformAuditRead), Method: c.Request.Method, Route: c.FullPath(),
-		ResponseStatus: 200, Target: "fairplay-finding:" + findingID.String(),
-	})
 	out := evidenceResponse{Evidence: make([]evidenceItem, 0, len(rows))}
 	for _, v := range rows {
 		out.Evidence = append(out.Evidence, evidenceItem{

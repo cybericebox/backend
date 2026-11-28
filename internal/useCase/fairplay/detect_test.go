@@ -242,3 +242,57 @@ func TestDetect_Deterministic(t *testing.T) {
 		t.Fatal("the same input must give the same findings")
 	}
 }
+
+// A two-day offline event: eight people of eight teams on one network on day one, dispersed on day two. The pass after the end (or
+// on day two) looks at the event's own slices, so the venue is still found and the teams are never compared on it.
+func TestDetect_VenueSurvivesADispersedSecondDay(t *testing.T) {
+	var fps []Footprint
+	day := 24 * 60
+	for u := byte(1); u <= 8; u++ {
+		fps = append(fps, fp(u, 100+u, SurfaceSubmission, "203.0.113.0/24", 60, 600, 4))
+		// day two: everyone at home, one network each, plus a few touches that two teams happen to share
+		fps = append(fps, fp(u, 100+u, SurfaceSubmission, fmt.Sprintf("10.%d.0.0/24", u), day+60, day+600, 3))
+	}
+	in := Input{Footprints: fps, Now: at(5 * day)}
+	got := detect(in)
+	for _, f := range got {
+		if f.Kind == KindTeamsShared && f.Strength != StrengthInfo || f.Kind == KindForeignNetwork {
+			t.Fatalf("the venue must stay ignored: %+v", f)
+		}
+	}
+	if len(got) != 1 || !got[0].VenueExcluded || got[0].DistinctNetworks != 0 {
+		t.Fatalf("one venue finding without a count of networks: %+v", got)
+	}
+}
+
+func TestDetect_StoredVenueIsKept(t *testing.T) {
+	in := Input{
+		Venue: map[string]bool{"203.0.113.0/24": true},
+		Footprints: []Footprint{
+			fp(1, 101, SurfaceSubmission, "203.0.113.0/24", 0, 60, 3),
+			fp(2, 102, SurfaceSubmission, "203.0.113.0/24", 10, 70, 3),
+		},
+	}
+	for _, f := range detect(in) {
+		if f.Kind == KindTeamsShared {
+			if f.Strength != StrengthInfo {
+				t.Fatalf("a stored venue is not compared: %+v", f)
+			}
+		}
+	}
+}
+
+// The switch A, B, A is judged on submissions only: lab activity inside the span does not make a switch.
+func TestDetect_SwitchLooksAtSubmissionsOnly(t *testing.T) {
+	in := Input{Footprints: []Footprint{
+		fp(1, 101, SurfaceSubmission, "203.0.113.0/24", 0, 30, 2),
+		fp(1, 101, SurfaceSubmission, "203.0.113.0/24", 100, 120, 2),
+		fp(1, 101, SurfaceSubmission, "198.51.100.0/24", 140, 160, 1),
+		fp(1, 101, SurfaceVPN, "198.51.100.0/24", 20, 100, 1),
+	}}
+	for _, f := range detect(in) {
+		if f.Reason == ReasonAccountSwitch {
+			t.Fatalf("B's submissions come after A's: %+v", f)
+		}
+	}
+}

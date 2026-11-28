@@ -334,7 +334,12 @@ WITH batch AS (
     DELETE FROM fairplay_address_footprints WHERE user_id IN (SELECT id FROM batch)
 ), fairplay_findings AS (
     UPDATE fairplay_address_findings f
-    SET user_ids = ARRAY(SELECT x FROM unnest(f.user_ids) x WHERE x NOT IN (SELECT id FROM batch))
+    -- The subject key of a finding can hold the person's id: it becomes a finding-local pseudonym.
+    SET user_ids    = ARRAY(SELECT x FROM unnest(f.user_ids) x WHERE x NOT IN (SELECT id FROM batch)),
+        subject_key = CASE
+                          WHEN EXISTS (SELECT 1 FROM batch b WHERE f.subject_key LIKE '%' || b.id::text || '%')
+                              THEN 'deleted-' || gen_random_uuid()::text
+                          ELSE f.subject_key END
     WHERE f.user_ids && ARRAY(SELECT id FROM batch)
 )
 UPDATE users

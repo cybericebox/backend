@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
 
 	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
-	retentionModel "github.com/cybericebox/backend/internal/model/retention"
 )
 
 const (
@@ -18,16 +18,29 @@ const (
 	ScanEventLimit = 50
 	// labOverlapSeconds: two networks on one credential overlap for at least this long (10 minutes).
 	labOverlapSeconds = 600
+	// ScanGrace: a finished event is scanned once more after its end, and not any more after this long.
+	ScanGrace = 3 * 24 * time.Hour
+	// eventTimeout bounds the database work of one event in one pass; the next pass starts again from the cursors.
+	eventTimeout = 45 * time.Second
+	// submissionLag keeps the submission cursor a little behind the clock, so a row committed late is not skipped.
+	submissionLag = time.Minute
+	// labCursorLag: the lab footprints of changed keys are recomputed exactly, so a cursor well behind the clock is harmless.
+	labCursorLag = 10 * time.Minute
+	// behaviourWindow bounds what the behaviour pairs look at.
+	behaviourWindow = 14 * 24 * time.Hour
 )
 
 // IScanRepository is what the scan needs from the database.
 type IScanRepository interface {
 	ListFairplayEventsToScan(context.Context, postgres.ListFairplayEventsToScanParams) ([]postgres.ListFairplayEventsToScanRow, error)
 	MarkFairplayEventScanned(context.Context, postgres.MarkFairplayEventScannedParams) error
-	RefreshFairplayFootprints(context.Context, uuid.UUID) (int64, error)
+	RefreshFairplaySubmissionFootprints(context.Context, postgres.RefreshFairplaySubmissionFootprintsParams) (int64, error)
+	RefreshFairplayLabFootprints(context.Context, postgres.RefreshFairplayLabFootprintsParams) (int64, error)
+	ListFairplayVenueNetworks(context.Context, uuid.UUID) ([]string, error)
+	AddFairplayVenueNetworks(context.Context, postgres.AddFairplayVenueNetworksParams) error
 	ListFairplayFootprints(context.Context, uuid.UUID) ([]postgres.ListFairplayFootprintsRow, error)
 	ListFairplayLabOverlaps(context.Context, postgres.ListFairplayLabOverlapsParams) ([]postgres.ListFairplayLabOverlapsRow, error)
-	ListFairplayBehaviourPairs(context.Context, uuid.UUID) ([]postgres.ListFairplayBehaviourPairsRow, error)
+	ListFairplayBehaviourPairs(context.Context, postgres.ListFairplayBehaviourPairsParams) ([]postgres.ListFairplayBehaviourPairsRow, error)
 	ListFairplayPriorAddresses(context.Context, postgres.ListFairplayPriorAddressesParams) ([]postgres.ListFairplayPriorAddressesRow, error)
 	UpsertFairplayFinding(context.Context, postgres.UpsertFairplayFindingParams) (uuid.UUID, error)
 	RefreshFairplayEvidence(context.Context, postgres.RefreshFairplayEvidenceParams) (int64, error)
@@ -54,7 +67,7 @@ func NewScanner(repo IScanRepository, now func() time.Time) *Scanner {
 func (s *Scanner) ScanFairplayAddresses(ctx context.Context) error {
 	now := s.now().UTC()
 	events, err := s.repo.ListFairplayEventsToScan(ctx, postgres.ListFairplayEventsToScanParams{
-		Now: now, NotBefore: now.Add(-retentionModel.ClientAddresses), RowLimit: ScanEventLimit,
+		Now: now, NotBefore: now.Add(-ScanGrace), RowLimit: ScanEventLimit,
 	})
 	if err != nil {
 		return fmt.Errorf("list the events to scan: %w", err)
@@ -80,8 +93,17 @@ func (s *Scanner) ScanFairplayAddresses(ctx context.Context) error {
 }
 
 func (s *Scanner) scanEvent(ctx context.Context, eventID uuid.UUID, startAt, now time.Time) (int, error) {
-	if _, err := s.repo.RefreshFairplayFootprints(ctx, eventID); err != nil {
-		return 0, fmt.Errorf("refresh the footprints: %w", err)
+	ctx, cancel := context.WithTimeout(ctx, eventTimeout)
+	defer cancel()
+	if _, err := s.repo.RefreshFairplaySubmissionFootprints(ctx, postgres.RefreshFairplaySubmissionFootprintsParams{
+		EventID: eventID, Until: now.Add(-submissionLag),
+	}); err != nil {
+		return 0, fmt.Errorf("refresh the submission footprints: %w", err)
+	}
+	if _, err := s.repo.RefreshFairplayLabFootprints(ctx, postgres.RefreshFairplayLabFootprintsParams{
+		EventID: eventID, Cursor: now.Add(-labCursorLag),
+	}); err != nil {
+		return 0, fmt.Errorf("refresh the lab footprints: %w", err)
 	}
 	fps, err := s.repo.ListFairplayFootprints(ctx, eventID)
 	if err != nil {
@@ -114,7 +136,8 @@ func (s *Scanner) scanEvent(ctx context.Context, eventID uuid.UUID, startAt, now
 			Overlaps: int(o.Overlaps), From: o.FromAt, To: o.ToAt,
 		})
 	}
-	pairs, err := s.repo.ListFairplayBehaviourPairs(ctx, eventID)
+	since := maxTime(startAt, now.Add(-behaviourWindow))
+	pairs, err := s.repo.ListFairplayBehaviourPairs(ctx, postgres.ListFairplayBehaviourPairsParams{EventID: eventID, Since: since})
 	if err != nil {
 		return 0, fmt.Errorf("read the behaviour pairs: %w", err)
 	}
@@ -142,6 +165,26 @@ func (s *Scanner) scanEvent(ctx context.Context, eventID uuid.UUID, startAt, now
 			}
 		}
 	}
+	// A venue network found once stays a venue of the event.
+	known, err := s.repo.ListFairplayVenueNetworks(ctx, eventID)
+	if err != nil {
+		return 0, fmt.Errorf("read the venue networks: %w", err)
+	}
+	in.Venue = map[string]bool{}
+	for _, n := range known {
+		in.Venue[n] = true
+	}
+	var fresh []string
+	for _, n := range VenueNetworks(in, s.params) {
+		if !in.Venue[n] {
+			fresh = append(fresh, n)
+		}
+	}
+	if len(fresh) > 0 {
+		if err = s.repo.AddFairplayVenueNetworks(ctx, postgres.AddFairplayVenueNetworksParams{EventID: eventID, Networks: fresh, FoundAt: now}); err != nil {
+			return 0, fmt.Errorf("store the venue networks: %w", err)
+		}
+	}
 	return s.record(ctx, eventID, now, Detect(in, s.params))
 }
 
@@ -157,6 +200,9 @@ func (s *Scanner) record(ctx context.Context, eventID uuid.UUID, now time.Time, 
 			SubmissionCount: int32(f.Submissions), LabTouchCount: int32(f.LabTouches), WindowFrom: from, WindowTo: to, //nolint:gosec // small counts
 			ClusterLabel: defaultClusterLabel, VenueNetworkExcluded: f.VenueExcluded, Now: now,
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // nothing grew or changed: the finding and its evidence stay as they are
+		}
 		if err != nil {
 			return 0, fmt.Errorf("record a finding: %w", err)
 		}

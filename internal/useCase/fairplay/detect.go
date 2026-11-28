@@ -57,7 +57,7 @@ type Params struct {
 	HomeMinMembers       int           // members of a team that make a network its home
 	VenueShare           float64       // share of the active participants that makes a network a venue
 	VenueMinPeople       int           // and at least this many people
-	ActiveWindow         time.Duration // who counts as active for the venue rule
+	SliceLength          time.Duration // the venue rule looks at slices of the event's own activity this long
 	CrowdedTeams         int           // teams on one network that make it a shared (VPN, venue-like) network
 	LabMinOverlaps       int           // overlapping sightings of one credential
 }
@@ -67,7 +67,7 @@ func DefaultParams() Params {
 	return Params{
 		SpreadNetworks: 4, SpreadStrongNetworks: 8, SpreadWindow: 24 * time.Hour, SwitchGap: 10 * time.Minute,
 		SharedMinTouches: 3, SharedWindow: 24 * time.Hour, ForeignMinSubmits: 2, HomeMinMembers: 2,
-		VenueShare: 0.30, VenueMinPeople: 6, ActiveWindow: 24 * time.Hour, CrowdedTeams: 4, LabMinOverlaps: 2,
+		VenueShare: 0.30, VenueMinPeople: 6, SliceLength: 24 * time.Hour, CrowdedTeams: 4, LabMinOverlaps: 2,
 	}
 }
 
@@ -104,6 +104,7 @@ func NewTeamPair(x, y uuid.UUID) TeamPair {
 // Input is everything the detections look at. Prior holds, per person, the networks they were seen at before the event.
 type Input struct {
 	Now        time.Time
+	Venue      map[string]bool // networks already known as a venue of the event (stored by an earlier pass)
 	Footprints []Footprint
 	Prior      map[uuid.UUID]map[string]bool
 	LabOverlap []LabOverlap
@@ -154,38 +155,67 @@ func venueFinding(ex excluded) []Finding {
 	}
 	return []Finding{{
 		Kind: KindTeamsShared, Strength: StrengthInfo, Reason: ReasonVenueNetwork, SubjectKey: subjectVenue,
-		DistinctNetworks: len(ex.venue), VenueExcluded: true,
+		VenueExcluded: true, // the staff part says only that, never how many or which networks
 	}}
 }
 
 func isHome(users map[uuid.UUID]bool, p Params) bool { return len(users) >= p.HomeMinMembers }
 
-// excludedNetworks: a venue network holds VenueShare or more of the active participants (at least VenueMinPeople people); a
-// crowded network is used by CrowdedTeams or more teams that do not otherwise match.
+// maxSlices bounds the venue rule's look at a very long event.
+const maxSlices = 120
+
+// VenueNetworks are the networks that are a venue at some time of the event: in one slice of the event's own activity (SliceLength
+// each, from its first footprint) a network holds VenueShare or more of the people active in that slice, and at least VenueMinPeople
+// of them. Measured on the event's own time, not the clock, so a multi-day event and the pass after its end find the same ones.
+func VenueNetworks(in Input, p Params) []string {
+	if len(in.Footprints) == 0 || p.SliceLength <= 0 {
+		return nil
+	}
+	start, end := in.Footprints[0].First, in.Footprints[0].Last
+	for _, f := range in.Footprints {
+		start, end = minTime(start, f.First), maxTime(end, f.Last)
+	}
+	found := map[string]bool{}
+	for i, from := 0, start; i < maxSlices && !from.After(end); i, from = i+1, from.Add(p.SliceLength) {
+		to := from.Add(p.SliceLength)
+		active := map[uuid.UUID]bool{}
+		on := map[string]map[uuid.UUID]bool{}
+		for _, f := range in.Footprints {
+			if !f.First.Before(to) || f.Last.Before(from) {
+				continue
+			}
+			active[f.UserID] = true
+			if on[f.Network] == nil {
+				on[f.Network] = map[uuid.UUID]bool{}
+			}
+			on[f.Network][f.UserID] = true
+		}
+		for n, users := range on {
+			if len(active) >= p.VenueMinPeople && len(users) >= p.VenueMinPeople &&
+				float64(len(users)) >= p.VenueShare*float64(len(active)) {
+				found[n] = true
+			}
+		}
+	}
+	return sortedStrings(found)
+}
+
+// excludedNetworks: a venue network (stored or found now) and a crowded network, used by CrowdedTeams or more teams that do
+// not otherwise match.
 func excludedNetworks(in Input, p Params) excluded {
 	ex := excluded{venue: map[string]bool{}, crowded: map[string]bool{}}
-	active := map[uuid.UUID]bool{}
-	activeOn := map[string]map[uuid.UUID]bool{}
+	for n := range in.Venue {
+		ex.venue[n] = true
+	}
+	for _, n := range VenueNetworks(in, p) {
+		ex.venue[n] = true
+	}
 	teamsOn := map[string]map[uuid.UUID]bool{}
 	for _, f := range in.Footprints {
 		if teamsOn[f.Network] == nil {
 			teamsOn[f.Network] = map[uuid.UUID]bool{}
 		}
 		teamsOn[f.Network][f.TeamID] = true
-		if in.Now.Sub(f.Last) > p.ActiveWindow {
-			continue
-		}
-		active[f.UserID] = true
-		if activeOn[f.Network] == nil {
-			activeOn[f.Network] = map[uuid.UUID]bool{}
-		}
-		activeOn[f.Network][f.UserID] = true
-	}
-	for n, users := range activeOn {
-		if len(active) >= p.VenueMinPeople && len(users) >= p.VenueMinPeople &&
-			float64(len(users)) >= p.VenueShare*float64(len(active)) {
-			ex.venue[n] = true
-		}
 	}
 	for n, teams := range teamsOn {
 		if len(teams) < p.CrowdedTeams || ex.venue[n] {
@@ -258,6 +288,7 @@ type netSpan struct {
 	first, last       time.Time
 	touches           int
 	submits, labTouch int
+	subFirst, subLast time.Time // the span of the submissions alone
 }
 
 func mergeNetworks(fps []Footprint) []netSpan {
@@ -277,6 +308,12 @@ func mergeNetworks(fps []Footprint) []netSpan {
 		s.touches += f.Touches
 		if f.Surface == SurfaceSubmission {
 			s.submits += f.Touches
+			if s.subFirst.IsZero() || f.First.Before(s.subFirst) {
+				s.subFirst = f.First
+			}
+			if f.Last.After(s.subLast) {
+				s.subLast = f.Last
+			}
 		} else {
 			s.labTouch += f.Touches
 		}
@@ -304,7 +341,7 @@ func switched(fps []netSpan, p Params) (netSpan, netSpan, bool) {
 			if b.network == a.network || b.submits == 0 {
 				continue
 			}
-			if b.first.Sub(a.first) > p.SwitchGap && a.last.Sub(b.last) > p.SwitchGap {
+			if b.subFirst.Sub(a.subFirst) > p.SwitchGap && a.subLast.Sub(b.subLast) > p.SwitchGap {
 				return a, b, true
 			}
 		}
