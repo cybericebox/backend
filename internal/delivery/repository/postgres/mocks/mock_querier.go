@@ -4220,6 +4220,21 @@ func (mr *MockQuerierMockRecorder) ExportUserInbox(ctx, userID any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExportUserInbox", reflect.TypeOf((*MockQuerier)(nil).ExportUserInbox), ctx, userID)
 }
 
+// ExportUserLabClientAddresses mocks base method.
+func (m *MockQuerier) ExportUserLabClientAddresses(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserLabClientAddressesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExportUserLabClientAddresses", ctx, userID)
+	ret0, _ := ret[0].([]postgres.ExportUserLabClientAddressesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ExportUserLabClientAddresses indicates an expected call of ExportUserLabClientAddresses.
+func (mr *MockQuerierMockRecorder) ExportUserLabClientAddresses(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExportUserLabClientAddresses", reflect.TypeOf((*MockQuerier)(nil).ExportUserLabClientAddresses), ctx, userID)
+}
+
 // ExportUserNotificationSettings mocks base method.
 func (m *MockQuerier) ExportUserNotificationSettings(ctx context.Context, userID uuid.UUID) ([]postgres.ExportUserNotificationSettingsRow, error) {
 	m.ctrl.T.Helper()
@@ -13958,6 +13973,21 @@ func (mr *MockQuerierMockRecorder) PurgeLabActivity(ctx, before any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeLabActivity", reflect.TypeOf((*MockQuerier)(nil).PurgeLabActivity), ctx, before)
 }
 
+// PurgeLabClientAddresses mocks base method.
+func (m *MockQuerier) PurgeLabClientAddresses(ctx context.Context, arg postgres.PurgeLabClientAddressesParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeLabClientAddresses", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PurgeLabClientAddresses indicates an expected call of PurgeLabClientAddresses.
+func (mr *MockQuerierMockRecorder) PurgeLabClientAddresses(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeLabClientAddresses", reflect.TypeOf((*MockQuerier)(nil).PurgeLabClientAddresses), ctx, arg)
+}
+
 // PurgeNotificationDispatches mocks base method.
 func (m *MockQuerier) PurgeNotificationDispatches(ctx context.Context, arg postgres.PurgeNotificationDispatchesParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -17008,6 +17038,20 @@ func (m *MockQuerier) UpsertImageRegistrySettings(ctx context.Context, arg postg
 func (mr *MockQuerierMockRecorder) UpsertImageRegistrySettings(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertImageRegistrySettings", reflect.TypeOf((*MockQuerier)(nil).UpsertImageRegistrySettings), ctx, arg)
+}
+
+// UpsertLabClientAddresses mocks base method.
+func (m *MockQuerier) UpsertLabClientAddresses(ctx context.Context, arg postgres.UpsertLabClientAddressesParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertLabClientAddresses", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertLabClientAddresses indicates an expected call of UpsertLabClientAddresses.
+func (mr *MockQuerierMockRecorder) UpsertLabClientAddresses(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertLabClientAddresses", reflect.TypeOf((*MockQuerier)(nil).UpsertLabClientAddresses), ctx, arg)
 }
 
 // UpsertLabMonitoringCurrent mocks base method.

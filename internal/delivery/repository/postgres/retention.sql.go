@@ -548,6 +548,8 @@ WITH batch AS (
     UPDATE challenge_attempts SET ip = NULL WHERE user_id IN (SELECT id FROM batch) AND ip IS NOT NULL
 ), audit_addresses AS (
     UPDATE admin_audit_log SET ip = NULL WHERE actor_id IN (SELECT id FROM batch) AND ip IS NOT NULL
+), lab_addresses AS (
+    DELETE FROM lab_client_addresses WHERE user_id IN (SELECT id FROM batch)
 )
 UPDATE users
 SET personal_data_purged_at = $1::timestamptz,

@@ -128,6 +128,59 @@ func (q *Queries) ExportUserAdminAuditAddresses(ctx context.Context, userID uuid
 	return items, nil
 }
 
+const exportUserLabClientAddresses = `-- name: ExportUserLabClientAddresses :many
+SELECT a.surface,
+       a.address,
+       a.event_id,
+       COALESCE(e.name, '')::text AS event_name,
+       COALESCE(t.name, '')::text AS team_name,
+       a.first_seen_at,
+       a.last_seen_at
+FROM lab_client_addresses a
+         LEFT JOIN events e ON e.id = a.event_id
+         LEFT JOIN event_teams t ON t.id = a.event_team_id
+WHERE a.user_id = $1::uuid
+ORDER BY a.first_seen_at, a.surface, a.address
+`
+
+type ExportUserLabClientAddressesRow struct {
+	Surface     string        `json:"surface"`
+	Address     string        `json:"address"`
+	EventID     uuid.NullUUID `json:"event_id"`
+	EventName   string        `json:"event_name"`
+	TeamName    string        `json:"team_name"`
+	FirstSeenAt time.Time     `json:"first_seen_at"`
+	LastSeenAt  time.Time     `json:"last_seen_at"`
+}
+
+func (q *Queries) ExportUserLabClientAddresses(ctx context.Context, userID uuid.UUID) ([]ExportUserLabClientAddressesRow, error) {
+	rows, err := q.db.Query(ctx, exportUserLabClientAddresses, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExportUserLabClientAddressesRow{}
+	for rows.Next() {
+		var i ExportUserLabClientAddressesRow
+		if err := rows.Scan(
+			&i.Surface,
+			&i.Address,
+			&i.EventID,
+			&i.EventName,
+			&i.TeamName,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserSignInAttempts = `-- name: ListUserSignInAttempts :many
 SELECT method, outcome, ip, created_at
 FROM sign_in_attempts
@@ -167,6 +220,29 @@ func (q *Queries) ListUserSignInAttempts(ctx context.Context, userID uuid.UUID) 
 	return items, nil
 }
 
+const purgeLabClientAddresses = `-- name: PurgeLabClientAddresses :execrows
+DELETE FROM lab_client_addresses
+WHERE ctid IN (SELECT a.ctid
+               FROM lab_client_addresses a
+               WHERE a.last_seen_at < $1
+               ORDER BY a.last_seen_at
+               LIMIT $2
+               FOR UPDATE SKIP LOCKED)
+`
+
+type PurgeLabClientAddressesParams struct {
+	SeenBefore time.Time `json:"seen_before"`
+	BatchSize  int32     `json:"batch_size"`
+}
+
+func (q *Queries) PurgeLabClientAddresses(ctx context.Context, arg PurgeLabClientAddressesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeLabClientAddresses, arg.SeenBefore, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const purgeSignInAttempts = `-- name: PurgeSignInAttempts :execrows
 DELETE FROM sign_in_attempts
 WHERE id IN (SELECT a.id
@@ -188,4 +264,34 @@ func (q *Queries) PurgeSignInAttempts(ctx context.Context, arg PurgeSignInAttemp
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertLabClientAddresses = `-- name: UpsertLabClientAddresses :exec
+INSERT INTO lab_client_addresses (user_id, surface, address, event_id, event_team_id, first_seen_at, last_seen_at)
+SELECT u.id,
+       x ->> 'surface',
+       x ->> 'address',
+       $1::uuid,
+       $2::uuid,
+       to_timestamp((x ->> 'first_ms')::bigint / 1000.0),
+       to_timestamp((x ->> 'last_ms')::bigint / 1000.0)
+FROM jsonb_array_elements($3::jsonb) AS x
+         JOIN users u ON u.id = (x ->> 'user_id')::uuid AND u.personal_data_purged_at IS NULL
+ON CONFLICT (user_id, surface, address, event_id, event_team_id) DO UPDATE
+    SET first_seen_at = LEAST(lab_client_addresses.first_seen_at, EXCLUDED.first_seen_at),
+        last_seen_at  = GREATEST(lab_client_addresses.last_seen_at, EXCLUDED.last_seen_at)
+`
+
+type UpsertLabClientAddressesParams struct {
+	EventID     uuid.NullUUID `json:"event_id"`
+	EventTeamID uuid.NullUUID `json:"event_team_id"`
+	Sightings   []byte        `json:"sightings"`
+}
+
+// The addresses the laboratory saw participants at (web, console, vpn). sightings is [{user_id,surface,address,first_ms,last_ms}],
+// one entry per (user, surface, address); the event and the team are the context of the whole call. A repeat only widens the
+// seen interval, so a page that is read twice counts once. A person whose personal data is gone (or who is unknown) is skipped.
+func (q *Queries) UpsertLabClientAddresses(ctx context.Context, arg UpsertLabClientAddressesParams) error {
+	_, err := q.db.Exec(ctx, upsertLabClientAddresses, arg.EventID, arg.EventTeamID, arg.Sightings)
+	return err
 }

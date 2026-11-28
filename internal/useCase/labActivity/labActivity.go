@@ -20,7 +20,9 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/repository/assistantStatsRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/labActivityRepo"
 	assistantModel "github.com/cybericebox/backend/internal/model/assistant"
+	"github.com/cybericebox/backend/internal/model/clientip"
 	infraModel "github.com/cybericebox/backend/internal/model/infrastructure"
+	labBindingModel "github.com/cybericebox/backend/internal/model/labBinding"
 )
 
 const (
@@ -38,6 +40,9 @@ const (
 	maxPages = 50
 	// workers is how many groups are pulled at once.
 	workers = 8
+	// SurfaceWeb and SurfaceConsole are the entries of a lab a client address is seen on.
+	SurfaceWeb     = "web"
+	SurfaceConsole = "console"
 )
 
 // Agent is what the pull needs of the laboratory fleet.
@@ -55,6 +60,8 @@ type Store interface {
 	Instances(ctx context.Context, teams, exercises []uuid.UUID, now time.Time, maxSession time.Duration) ([]labActivityRepo.Instance, error)
 	OfClient(ctx context.Context, group, lab, client string, now time.Time, maxSession time.Duration) (labActivityRepo.Figures, bool, error)
 	Purge(ctx context.Context, before time.Time) error
+	// RecordAddresses keeps the public addresses participants were seen from (personal data; never part of the figures).
+	RecordAddresses(ctx context.Context, group string, sightings []labActivityRepo.Sighting) error
 }
 
 // Modes gives the platform default statistics mode of the events source (assistantStatsRepo.Repository).
@@ -196,6 +203,12 @@ func (u *UseCase) PullGroup(ctx context.Context, group string) error {
 		if page.Gap {
 			log.Warn().Str("group", group).Msg("The laboratory dropped activity events before they were read; the figures are a lower bound")
 		}
+		// Before the cursor moves: a failure is read again, and a sighting read twice only widens its interval.
+		if sightings := Sightings(page.Events); len(sightings) > 0 {
+			if err = u.store.RecordAddresses(ctx, group, sightings); err != nil {
+				return err
+			}
+		}
 		cur.Cursor = page.NextCursor
 		if err = u.store.Apply(ctx, group, cur, page.Gap, Fold(page.Events), u.now().UTC()); err != nil {
 			return err
@@ -273,6 +286,35 @@ func Fold(events []infraModel.ActivityEvent) labActivityRepo.Batch {
 		b.Sessions = append(b.Sessions, *sessions[k])
 	}
 	return b
+}
+
+// Sightings are the client addresses of a page: those of participants (a "p-" client), public unicast only, on a web or console
+// entry. Anything else (a staff client, an internal address, an unknown surface) is dropped, never stored.
+func Sightings(events []infraModel.ActivityEvent) []labActivityRepo.Sighting {
+	var out []labActivityRepo.Sighting
+	for _, e := range events {
+		a := e.Address
+		if a == nil {
+			continue
+		}
+		user, ok := labBindingModel.ParseParticipantClientName(a.Client)
+		address := clientip.Public(a.Address)
+		if !ok || address == "" || (a.Surface != SurfaceWeb && a.Surface != SurfaceConsole) {
+			continue
+		}
+		first, last := a.FirstSeenMs, a.LastSeenMs
+		if first <= 0 {
+			first = e.AtMs
+		}
+		if last < first {
+			last = first
+		}
+		if first <= 0 {
+			continue
+		}
+		out = append(out, labActivityRepo.Sighting{UserID: user, Surface: a.Surface, Address: address, FirstMs: first, LastMs: last})
+	}
+	return out
 }
 
 // Activity gives the activity figures of the teams' tasks (the seam of the statistics: assistant.LabActivitySource). An

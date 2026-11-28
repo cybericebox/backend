@@ -118,6 +118,7 @@ func expectOwnRows(repo *postgresMocks.MockQuerier, uid uuid.UUID) {
 		}, nil)
 	repo.EXPECT().ListUserSignInAttempts(gomock.Any(), uid).Return(nil, nil)
 	repo.EXPECT().ExportUserAdminAuditAddresses(gomock.Any(), uid).Return(nil, nil)
+	repo.EXPECT().ExportUserLabClientAddresses(gomock.Any(), uid).Return(nil, nil)
 	repo.EXPECT().
 		ExportUserFormAnswers(gomock.Any(), uid).
 		Return([]postgres.ExportUserFormAnswersRow{

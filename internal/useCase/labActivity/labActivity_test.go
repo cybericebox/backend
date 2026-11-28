@@ -14,6 +14,7 @@ import (
 	"github.com/cybericebox/backend/internal/delivery/repository/labActivityRepo"
 	assistantModel "github.com/cybericebox/backend/internal/model/assistant"
 	infraModel "github.com/cybericebox/backend/internal/model/infrastructure"
+	labBindingModel "github.com/cybericebox/backend/internal/model/labBinding"
 	"github.com/cybericebox/backend/internal/useCase/labActivity"
 )
 
@@ -56,6 +57,8 @@ type memStore struct {
 	bytes    map[string]int64
 	instance []labActivityRepo.Instance
 	touch    bool // what OfClient says of the group
+	seen     []labActivityRepo.Sighting
+	order    []string
 }
 
 func newStore() *memStore {
@@ -74,6 +77,7 @@ func (s *memStore) Cursor(_ context.Context, g string) (labActivityRepo.Cursor, 
 }
 
 func (s *memStore) Apply(_ context.Context, g string, c labActivityRepo.Cursor, gap bool, b labActivityRepo.Batch, _ time.Time) error {
+	s.order = append(s.order, "apply")
 	s.cursors[g] = c.Cursor
 	s.features[g] = c
 	s.gaps[g] = s.gaps[g] || gap
@@ -96,6 +100,12 @@ func (s *memStore) OfClient(_ context.Context, _, lab, client string, _ time.Tim
 		return labActivityRepo.Figures{}, false, nil
 	}
 	return labActivityRepo.Figures{DeviceTouch: s.touch, EgressUsed: s.egress[lab], VPNBytes: s.bytes[lab+"/"+client]}, true, nil
+}
+
+func (s *memStore) RecordAddresses(_ context.Context, _ string, sightings []labActivityRepo.Sighting) error {
+	s.order = append(s.order, "addresses")
+	s.seen = append(s.seen, sightings...)
+	return nil
 }
 
 func (s *memStore) Purge(context.Context, time.Time) error { return nil }
@@ -253,4 +263,43 @@ func TestWithoutDeviceTouchTheEffortFiguresAreNotReported(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, f.VPNBytes)
 	assert.Nil(t, f.DevicesTouched)
+}
+
+func addressOf(client, address, surface string, first, last int64) infraModel.ActivityEvent {
+	return infraModel.ActivityEvent{AtMs: last, Address: &infraModel.ClientAddress{Client: client, Address: address, Surface: surface, FirstSeenMs: first, LastSeenMs: last}}
+}
+
+// Only a participant's public address on a web or console entry is kept; nothing else reaches the store, and it never enters the figures.
+func TestSightingsKeepOnlyPublicAddressesOfParticipants(t *testing.T) {
+	user := uuid.Must(uuid.NewV7())
+	client := labBindingModel.ParticipantClientName(user)
+	got := labActivity.Sightings([]infraModel.ActivityEvent{
+		addressOf(client, "203.0.113.7", "web", 1000, 2000),
+		addressOf(client, "198.51.100.9", "console", 0, 3000),
+		addressOf(client, "10.0.0.5", "web", 1000, 2000),
+		addressOf(client, "100.64.1.1", "web", 1000, 2000),
+		addressOf(client, "192.168.1.4", "console", 1000, 2000),
+		addressOf(client, "203.0.113.8", "vpn", 1000, 2000),
+		addressOf("staff-1", "203.0.113.9", "web", 1000, 2000),
+		addressOf(client, "not an address", "web", 1000, 2000),
+		touch("l-1", client, "10.0.0.7", 1, 1),
+	})
+	require.Equal(t, []labActivityRepo.Sighting{
+		{UserID: user, Surface: "web", Address: "203.0.113.7", FirstMs: 1000, LastMs: 2000},
+		{UserID: user, Surface: "console", Address: "198.51.100.9", FirstMs: 3000, LastMs: 3000},
+	}, got)
+	assert.Empty(t, labActivity.Fold([]infraModel.ActivityEvent{addressOf(client, "203.0.113.7", "web", 1000, 2000)}).Clients, "an address is never a figure")
+}
+
+func TestAPullKeepsTheAddressesBeforeItMovesTheCursor(t *testing.T) {
+	user := uuid.Must(uuid.NewV7())
+	a := &fakeAgent{enabled: true, pages: []infraModel.ActivityPage{{
+		Events:     []infraModel.ActivityEvent{addressOf(labBindingModel.ParticipantClientName(user), "203.0.113.7", "web", 1000, 2000), egress("l-1")},
+		NextCursor: "c-1",
+	}}}
+	s := newStore()
+	require.NoError(t, newUC(a, s).PullGroup(context.Background(), "g-1"))
+	require.Len(t, s.seen, 1)
+	assert.Equal(t, user, s.seen[0].UserID)
+	assert.Equal(t, []string{"addresses", "apply"}, s.order, "a failed save is read again: the cursor has not moved")
 }

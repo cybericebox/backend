@@ -45,6 +45,9 @@ func ActivityPageOf(res *labpb.GetLabGroupActivityResponse) infraModel.ActivityP
 		case e.GetTouch() != nil:
 			x := e.GetTouch()
 			ev.Touch = &infraModel.DeviceTouch{Client: x.GetClient(), DstAddress: x.GetDstAddress(), BytesOut: x.GetBytesOut(), BytesIn: x.GetBytesIn()}
+		case e.GetClientAddress() != nil:
+			x := e.GetClientAddress()
+			ev.Address = &infraModel.ClientAddress{Client: x.GetClient(), Address: x.GetClientAddress(), Surface: x.GetSurface(), SessionID: x.GetSessionId(), FirstSeenMs: x.GetFirstSeenMs(), LastSeenMs: x.GetLastSeenMs()}
 		default:
 			continue // a fact kind this daemon does not know yet
 		}

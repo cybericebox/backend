@@ -51328,6 +51328,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/userModel.ExportInboxItem"
                     }
                 },
+                "labClientAddresses": {
+                    "description": "LabClientAddresses are the public addresses the person was seen from on a laboratory entry (web, console, VPN) in\nthe last 90 days, with the event and the team they were in.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/userModel.ExportLabClientAddress"
+                    }
+                },
                 "notificationSettings": {
                     "type": "array",
                     "items": {
@@ -51486,6 +51493,32 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "userModel.ExportLabClientAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "eventID": {
+                    "type": "string"
+                },
+                "eventName": {
+                    "type": "string"
+                },
+                "firstSeenAt": {
+                    "type": "string"
+                },
+                "lastSeenAt": {
+                    "type": "string"
+                },
+                "surface": {
+                    "type": "string"
+                },
+                "teamName": {
                     "type": "string"
                 }
             }

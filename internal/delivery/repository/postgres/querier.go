@@ -494,6 +494,7 @@ type Querier interface {
 	ExportUserFlagAttempts(ctx context.Context, userID uuid.UUID) ([]ExportUserFlagAttemptsRow, error)
 	ExportUserFormAnswers(ctx context.Context, userID uuid.UUID) ([]ExportUserFormAnswersRow, error)
 	ExportUserInbox(ctx context.Context, userID uuid.UUID) ([]ExportUserInboxRow, error)
+	ExportUserLabClientAddresses(ctx context.Context, userID uuid.UUID) ([]ExportUserLabClientAddressesRow, error)
 	ExportUserNotificationSettings(ctx context.Context, userID uuid.UUID) ([]ExportUserNotificationSettingsRow, error)
 	// The "download my data" export. Every query is keyed on the caller's own user id and reads only that person's
 	// rows; names of other people never leave (a team shows only its title).
@@ -2068,6 +2069,7 @@ type Querier interface {
 	// Drops the figures of labs nothing needs any more: no event binding names the lab (the event or its lab is gone, or it was a
 	// test lab) and nothing was reported for it since the cutoff; then the cursors of groups left without a lab.
 	PurgeLabActivity(ctx context.Context, before time.Time) error
+	PurgeLabClientAddresses(ctx context.Context, arg PurgeLabClientAddressesParams) (int64, error)
 	// The delivery journal: a dispatch and (cascade) its per-channel targets,
 	// which hold the recipient address and transport errors.
 	PurgeNotificationDispatches(ctx context.Context, arg PurgeNotificationDispatchesParams) (int64, error)
@@ -2520,6 +2522,10 @@ type Querier interface {
 	// The settings are one row (id is always true): the whole entity is written in
 	// one statement. Timestamps come from the domain.
 	UpsertImageRegistrySettings(ctx context.Context, arg UpsertImageRegistrySettingsParams) error
+	// The addresses the laboratory saw participants at (web, console, vpn). sightings is [{user_id,surface,address,first_ms,last_ms}],
+	// one entry per (user, surface, address); the event and the team are the context of the whole call. A repeat only widens the
+	// seen interval, so a page that is read twice counts once. A person whose personal data is gone (or who is unknown) is skipped.
+	UpsertLabClientAddresses(ctx context.Context, arg UpsertLabClientAddressesParams) error
 	UpsertLabMonitoringCurrent(ctx context.Context, arg UpsertLabMonitoringCurrentParams) error
 	UpsertNotificationSetting(ctx context.Context, arg UpsertNotificationSettingParams) (NotificationSetting, error)
 	// One row per pushed tag. Uploading the same image again (same digest and tag) refreshes the row: the upload time

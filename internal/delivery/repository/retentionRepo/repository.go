@@ -22,6 +22,7 @@ type Queries interface {
 	EraseAdminAuditAddresses(context.Context, postgres.EraseAdminAuditAddressesParams) (int64, error)
 	EraseChallengeAttemptAddresses(context.Context, postgres.EraseChallengeAttemptAddressesParams) (int64, error)
 	PurgeSignInAttempts(context.Context, postgres.PurgeSignInAttemptsParams) (int64, error)
+	PurgeLabClientAddresses(context.Context, postgres.PurgeLabClientAddressesParams) (int64, error)
 	PurgeEventLabObservations(context.Context, postgres.PurgeEventLabObservationsParams) (int64, error)
 	PurgeRolledUpEventLabObservations(context.Context, postgres.PurgeRolledUpEventLabObservationsParams) (int64, error)
 	PurgePlatformLabCapacityObservations(context.Context, postgres.PurgePlatformLabCapacityObservationsParams) (int64, error)
@@ -88,6 +89,11 @@ func (r *Repository) EraseChallengeAttemptAddresses(ctx context.Context, created
 // PurgeSignInAttempts deletes the sign-in attempts made before createdBefore.
 func (r *Repository) PurgeSignInAttempts(ctx context.Context, createdBefore time.Time, batchSize int32) (int64, error) {
 	return r.q.PurgeSignInAttempts(ctx, postgres.PurgeSignInAttemptsParams{CreatedBefore: createdBefore, BatchSize: batchSize})
+}
+
+// PurgeLabClientAddresses deletes the lab client addresses last seen before seenBefore.
+func (r *Repository) PurgeLabClientAddresses(ctx context.Context, seenBefore time.Time, batchSize int32) (int64, error) {
+	return r.q.PurgeLabClientAddresses(ctx, postgres.PurgeLabClientAddressesParams{SeenBefore: seenBefore, BatchSize: batchSize})
 }
 
 func (r *Repository) PurgeEventLabObservations(ctx context.Context, observedBefore time.Time, batchSize int32) (int64, error) {

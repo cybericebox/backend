@@ -24,6 +24,7 @@ type ActivityEvent struct {
 	Egress  *InternetEgress
 	Console *ConsoleSession
 	Touch   *DeviceTouch
+	Address *ClientAddress
 }
 
 // InternetEgress is the traffic of a lab to the Internet through its gateway. The laboratory does not attribute it to a device
@@ -45,6 +46,14 @@ type ConsoleSession struct {
 type DeviceTouch struct {
 	Client, DstAddress string
 	BytesOut, BytesIn  int64
+}
+
+// ClientAddress is where a participant was seen from on a laboratory entry (contract 3.3). Client is the LabGroupClient name,
+// Address the public address as the entry saw it, Surface web or console; the times are the sighting, not a delta. It is personal
+// data: it is kept for the person and the platform admin only, never folded into the statistics figures.
+type ClientAddress struct {
+	Client, Address, Surface, SessionID string
+	FirstSeenMs, LastSeenMs             int64
 }
 
 // ErrActivityGroupGone: the laboratory does not know the group (it was removed, or belongs to another tenant). ErrActivityCursor:
