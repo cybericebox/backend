@@ -358,6 +358,9 @@ func (u *UseCase) handleRequest(ctx context.Context, r *brainapiv1.BrainRequest)
 	if err := u.answer(ctx, req.ID, result, refusal); err != nil {
 		log.Warn().Err(err).Str("request", req.ID).Str("type", req.Type).Msg("An outbox answer did not get through; the brain sends the request again")
 	}
+	if u.afterAnswer != nil {
+		u.afterAnswer(req.ID)
+	}
 }
 
 // safely runs a handler so that a failure of one request never takes the stream down: a panic becomes an internal refusal.
