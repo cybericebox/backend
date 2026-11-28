@@ -50,6 +50,10 @@ func startCF(t *testing.T, clientAuth string, withEntry, withH3 bool) *cfStand {
 		cfg.Entry = config.EntryConfig{ID: "127.0.0.1:9"}
 	}
 	router := gin.New()
+	// the router puts the policy of an unset CLIENT_IP_TRUST (the default) in every request's context
+	if err := hardenRouter(router, &config.HTTPControllerConfig{MaxBodyBytes: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
 	router.GET("/ip", func(c *gin.Context) { c.String(http.StatusOK, clientaddr.FromRequest(c.Request)) })
 	srv := NewServer(&cfg, "127.0.0.1", router, entryHosts)
 	srv.Start()

@@ -30,12 +30,12 @@ func TestFromRequestIsThePeerAndNeverAForwardingHeader(t *testing.T) {
 			for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "CF-Connecting-IP", "True-Client-IP"} {
 				req.Header.Set(h, "198.51.100.7")
 			}
-			if got := clientaddr.FromRequest(req); got != c.want {
+			if got := fromDefault(req); got != c.want {
 				t.Errorf("%s: got %q want %q", c.name, got, c.want)
 			}
 		}
 	}
-	if clientaddr.FromRequest(nil) != "" {
+	if fromDefault(nil) != "" {
 		t.Error("nil request")
 	}
 }
@@ -64,12 +64,35 @@ func TestCloudflareHeaderIsReadOnlyWithAVerifiedChain(t *testing.T) {
 		req.RemoteAddr = "10.0.0.5:4000"
 		req.TLS = verified
 		req.Header["Cf-Connecting-Ip"] = c.values
-		if got := clientaddr.FromRequest(req); got != c.want {
+		if got := fromDefault(req); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
 		req.TLS = &tls.ConnectionState{}
-		if got := clientaddr.FromRequest(req); got != "10.0.0.5" {
+		if got := fromDefault(req); got != "10.0.0.5" {
 			t.Errorf("%s: header read without a verified chain: %q", c.name, got)
 		}
+	}
+}
+
+// fromDefault is FromRequest with the policy of an unset CLIENT_IP_TRUST, the way the router puts it in the context.
+func fromDefault(req *http.Request) string {
+	if req == nil {
+		return clientaddr.FromRequest(nil)
+	}
+	p, err := clientaddr.Parse("")
+	if err != nil {
+		panic(err)
+	}
+	return clientaddr.FromRequest(req.WithContext(clientaddr.NewContext(req.Context(), p)))
+}
+
+func TestNoPolicyInTheContextTrustsNoHeader(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "10.0.0.5:4000"
+	req.TLS = verified
+	req.Header.Set("CF-Connecting-IP", "198.51.100.7")
+	req.Header.Set("X-Forwarded-For", "198.51.100.7")
+	if got := clientaddr.FromRequest(req); got != "10.0.0.5" {
+		t.Errorf("no policy: %q", got)
 	}
 }
