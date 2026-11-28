@@ -11,6 +11,7 @@ import (
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/config"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/errjournal"
@@ -42,6 +43,8 @@ type (
 		Inflight config.InflightConfig
 		// ErrorJournal receives 5xx, panics, 403, 429 and the 404 counters; nil captures nothing.
 		ErrorJournal errjournal.Sink
+		// Authorizer answers the key check of AUTHZ_MODE compare and keys; nil keeps today's role gate in charge.
+		Authorizer authz.Authorizer
 	}
 )
 
@@ -99,9 +102,10 @@ func NewController(deps Dependencies) *Controller {
 	// build protection middleware and wire it into the handler aggregator
 	limiter := middleware.NewRateLimiter(deps.RateLimit)
 	prot := protection.New(protection.Dependencies{
-		UseCase: deps.UseCase,
-		Config:  deps.AuthConfig,
-		Limiter: limiter,
+		UseCase:    deps.UseCase,
+		Config:     deps.AuthConfig,
+		Limiter:    limiter,
+		Authorizer: deps.Authorizer,
 	})
 
 	// This service answers on exactly one host, api.<domain> — every other

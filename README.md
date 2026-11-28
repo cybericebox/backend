@@ -119,6 +119,7 @@ Both depend on the platform key (`PLATFORM_SECRETS_KEY`, or derived from `SECRET
   make new codes (`POST /api/auth/recovery-codes`, which hashes under the current key), or accept that their old codes stop
   working.
 - `AUTHZ_STEP_UP_REQUIRED` and `AUTHZ_SECOND_FACTOR_REQUIRED` (both default `false`) switch the enforcement on.
+- `AUTHZ_MODE` (`gate`, `compare` or `keys`; default `gate`) says which check decides a route. `gate`: today's role gate decides. `compare`: the gate decides and the key check of the route's declaration runs beside it; every disagreement is logged as one `authz disagreement` line (route, keys, scope type, user and event ids). `keys`: the key check decides in place of the role permission (the use-case checks inside the handlers stay). It is read at start, so an environment switches by restarting with the variable, without a rebuild. Grants are mirrored from `users.role` and `event_managers` by database triggers (migration 0258), so the three modes see the same facts.
 
 ## Files bucket encryption
 

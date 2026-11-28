@@ -15,6 +15,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/config"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/audit"
 	"github.com/cybericebox/backend/internal/delivery/controller/http/clientaddr"
@@ -59,6 +60,9 @@ type Protection struct {
 	captcha   CaptchaVerifier
 	// stepUpRequired is AUTHZ_STEP_UP_REQUIRED: off, RequireStepUp lets every request through.
 	stepUpRequired bool
+	// mode is AUTHZ_MODE; authz answers the key check (nil: the gate always decides).
+	mode  authz.Mode
+	authz authz.Authorizer
 
 	recaptchaMu     sync.Mutex
 	recaptchaClient *recaptcha.Client
@@ -71,6 +75,8 @@ type Dependencies struct {
 	Limiter Limiter
 	// Captcha overrides the verifier chosen by Config.Captcha.Provider (tests).
 	Captcha CaptchaVerifier
+	// Authorizer answers the key check of AUTHZ_MODE compare and keys; nil keeps the gate in charge.
+	Authorizer authz.Authorizer
 }
 
 func New(deps Dependencies) *Protection {
@@ -82,7 +88,9 @@ func New(deps Dependencies) *Protection {
 		recaptcha: deps.Config.Recaptcha,
 
 		stepUpRequired: deps.Config.Authz.StepUpRequired,
+		authz:          deps.Authorizer,
 	}
+	p.mode, _ = authz.ParseMode(deps.Config.Authz.Mode)
 	p.captcha = deps.Captcha
 	if p.captcha == nil {
 		p.captcha = p.newCaptchaVerifier(deps.Config)
@@ -126,8 +134,13 @@ func (p *Protection) RequirePermission(required rbac.Permission) gin.HandlerFunc
 		}
 
 		_, authenticated := rbac.CurrentUserSessionFromContext(ctx.Request.Context())
-		if !rbac.HasPermissionInContext(ctx.Request.Context(), required) &&
-			(authenticated || !rbac.RolePublic.HasPermission(required)) {
+		legacyAllowed := rbac.HasPermissionInContext(ctx.Request.Context(), required) ||
+			(!authenticated && rbac.RolePublic.HasPermission(required))
+		refused, after := p.keyGate(ctx, required, legacyAllowed)
+		if refused && ctx.IsAborted() {
+			return
+		}
+		if refused {
 			// The journal records which permission refused: refusals point at wrong permissions.
 			errjournal.SetPermission(ctx, string(required))
 			response.AbortWithForbidden(ctx)
@@ -137,6 +150,9 @@ func (p *Protection) RequirePermission(required rbac.Permission) gin.HandlerFunc
 			return
 		}
 		ctx.Next()
+		if after != nil {
+			after()
+		}
 		p.recordAudit(ctx, required, response.FinalStatus(ctx))
 	}
 }
