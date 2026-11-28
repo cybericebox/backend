@@ -16,6 +16,8 @@ type Querier interface {
 	AccessEventExists(ctx context.Context, id uuid.UUID) (bool, error)
 	// The stored role of an active person (no row: not found or cannot hold access).
 	AccessUserRole(ctx context.Context, id uuid.UUID) (string, error)
+	// The stored role of a person whatever their status (a blocked person still holds their role).
+	AccessUserStoredRole(ctx context.Context, id uuid.UUID) (string, error)
 	AddAccessGroupMember(ctx context.Context, arg AddAccessGroupMemberParams) (int64, error)
 	AddErrorNotFound(ctx context.Context, arg AddErrorNotFoundParams) error
 	AddErrorNotificationTarget(ctx context.Context, arg AddErrorNotificationTargetParams) (int64, error)
@@ -1974,6 +1976,10 @@ type Querier interface {
 	// Team admission locks precede all Lab/question/binding locks. Include teams
 	// without assignments so preparation cannot insert a new canonical Lab midway.
 	LockEventTeamsForLabSourceChange(ctx context.Context, eventID uuid.UUID) ([]uuid.UUID, error)
+	// Serialises, for one person at one event, the grant of staff access (to the person or through a group) and the
+	// approval of the person as a participant: staff never take part (spec §5.1), and without the lock two transactions
+	// that each see the other side absent could both commit (write skew). Held to the end of the transaction.
+	LockEventUserAccess(ctx context.Context, arg LockEventUserAccessParams) error
 	// A separate statement before fresh reads: waiters see the latest acknowledged
 	// family/policy snapshot, rather than the snapshot from before the lock wait.
 	LockExerciseForImport(ctx context.Context, id uuid.UUID) (uuid.UUID, error)

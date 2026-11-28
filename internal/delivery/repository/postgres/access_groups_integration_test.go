@@ -2,10 +2,12 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/delivery/repository/accessGrantRepo"
@@ -223,5 +225,42 @@ func TestAccessGroups_HasLiveEventAccessGrant(t *testing.T) {
 	agExec(t, db, `UPDATE event_access_grants SET expires_at = NULL WHERE subject_id = $1`, person)
 	if !held(event.ID) {
 		t.Fatal("the person's own live grant is staff")
+	}
+}
+
+// A grant to a group or a user locks its subject row until the grant commits, so a concurrent delete of the subject
+// cannot slip between the existence check and the commit and leave a grant without a subject.
+func TestAccessGrantSubjectExistsLocksTheSubject(t *testing.T) {
+	db := testhelpers.SetupTestDB(t)
+	ctx := context.Background()
+	group := agGroup(t, db, "Locked group")
+	user := mustSeedUser(t, db, "locked-subject@test.test")
+
+	grantTx, err := db.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = grantTx.Rollback(ctx) }()
+	if _, err = grantTx.Exec(ctx, `INSERT INTO access_grants (subject_type, subject_id, role_key) VALUES ('group', $1, 'catalog_reader')`, group); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = grantTx.Exec(ctx, `INSERT INTO access_grants (subject_type, subject_id, role_key) VALUES ('user', $1, 'catalog_reader')`, user); err != nil {
+		t.Fatal(err)
+	}
+
+	for table, id := range map[string]uuid.UUID{"access_groups": group, "users": user} {
+		deleteTx, err := db.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = deleteTx.Exec(ctx, `SET LOCAL lock_timeout = '300ms'`); err != nil {
+			t.Fatal(err)
+		}
+		_, err = deleteTx.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id)
+		_ = deleteTx.Rollback(ctx)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "55P03" {
+			t.Fatalf("a delete from %s must wait for the grant's transaction, got %v", table, err)
+		}
 	}
 }

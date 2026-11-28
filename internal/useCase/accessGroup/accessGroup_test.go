@@ -35,6 +35,8 @@ type fakeRepo struct {
 	events       map[uuid.UUID]bool
 	participants map[[2]uuid.UUID]bool
 	logs         []postgres.InsertAccessGroupLogParams
+	calls        []string // "lock" for each person lock, "read" for each participation read, in order
+	locks        [][2]uuid.UUID
 }
 
 func newRepo() *fakeRepo {
@@ -143,6 +145,7 @@ func (f *fakeRepo) deleteGrant(g uuid.UUID) (string, error) {
 	return role, nil
 }
 func (f *fakeRepo) ListGroupMemberParticipants(_ context.Context, a postgres.ListGroupMemberParticipantsParams) ([]uuid.UUID, error) {
+	f.calls = append(f.calls, "read")
 	var out []uuid.UUID
 	for _, u := range f.members[a.GroupID] {
 		if f.participants[[2]uuid.UUID{a.EventID, u}] {
@@ -152,6 +155,7 @@ func (f *fakeRepo) ListGroupMemberParticipants(_ context.Context, a postgres.Lis
 	return out, nil
 }
 func (f *fakeRepo) IsApprovedParticipant(_ context.Context, a postgres.IsApprovedParticipantParams) (bool, error) {
+	f.calls = append(f.calls, "read")
 	return f.participants[[2]uuid.UUID{a.EventID, a.UserID}], nil
 }
 func (f *fakeRepo) AccessEventExists(_ context.Context, e uuid.UUID) (bool, error) {
@@ -163,6 +167,14 @@ func (f *fakeRepo) AccessUserRole(_ context.Context, u uuid.UUID) (string, error
 		return "", pgx.ErrNoRows
 	}
 	return role, nil
+}
+func (f *fakeRepo) AccessUserStoredRole(_ context.Context, u uuid.UUID) (string, error) {
+	return f.AccessUserRole(context.Background(), u)
+}
+func (f *fakeRepo) LockEventUserAccess(_ context.Context, a postgres.LockEventUserAccessParams) error {
+	f.calls = append(f.calls, "lock")
+	f.locks = append(f.locks, [2]uuid.UUID{a.EventID, a.UserID})
+	return nil
 }
 func (f *fakeRepo) InsertAccessGroupLog(_ context.Context, a postgres.InsertAccessGroupLogParams) error {
 	f.logs = append(f.logs, a)
@@ -425,4 +437,118 @@ func TestAddMemberOnlyAnAccountTheCallerManages(t *testing.T) {
 	assert.Empty(t, h.repo.members[g])
 	h.repo.users[target] = "user"
 	require.NoError(t, h.uc.AddMember(ctx, g, target))
+}
+
+// denying holds every key of the wrapped authorizer except one.
+type denying struct {
+	authz.Authorizer
+	key authz.Key
+}
+
+func (d denying) Check(ctx context.Context, s authz.Subject, k authz.Key, sc authz.Scope) (bool, error) {
+	if k == d.key {
+		return false, nil
+	}
+	return d.Authorizer.Check(ctx, s, k, sc)
+}
+
+func ctxAs(role rbac.Role) context.Context {
+	return rbac.ContextWithCurrentUserSession(context.Background(), rbac.Claims{UserID: id(), Role: role, AccessVersion: 1})
+}
+
+func TestAddMemberLocksThePersonAtEveryEventBeforeReadingTheParticipation(t *testing.T) {
+	e1, e2, user := id(), id(), id()
+	h, ctx := setup(authz.SuperAdmin, nil)
+	g := h.repo.addGroup(false)
+	h.repo.users[user] = "user"
+	h.repo.grants = []postgres.ListAccessGroupGrantsRow{
+		{ID: id(), ScopeType: "event", EventID: uuid.NullUUID{UUID: e1, Valid: true}, RoleKey: string(authz.EventObserver)},
+		{ID: id(), ScopeType: "event", EventID: uuid.NullUUID{UUID: e2, Valid: true}, RoleKey: string(authz.EventModerator)},
+	}
+	require.NoError(t, h.uc.AddMember(ctx, g, user))
+	require.Len(t, h.repo.locks, 2)
+	assert.ElementsMatch(t, [][2]uuid.UUID{{e1, user}, {e2, user}}, h.repo.locks)
+	assert.Equal(t, []string{"lock", "lock", "read", "read"}, h.repo.calls)
+}
+
+func TestGrantToGroupLocksEveryMemberAtTheEventBeforeReadingTheParticipation(t *testing.T) {
+	event := id()
+	h, ctx := setup(authz.SuperAdmin, nil)
+	h.repo.events[event] = true
+	g := h.repo.addGroup(false)
+	m1, m2 := id(), id()
+	h.repo.members[g] = []uuid.UUID{m1, m2}
+	_, err := h.uc.GrantToGroup(ctx, g, accessGroup.GrantInput{Role: authz.EventObserver, Scope: authz.ScopeEvent, EventID: event})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, [][2]uuid.UUID{{event, m1}, {event, m2}}, h.repo.locks)
+	assert.Equal(t, []string{"lock", "lock", "read"}, h.repo.calls)
+	if h.repo.locks[0][1].String() > h.repo.locks[1][1].String() {
+		t.Fatal("the members are locked in the order of their ids")
+	}
+}
+
+func TestRemoveMemberManagesOnlyLowerAccounts(t *testing.T) {
+	h, _ := setup(authz.SuperAdmin, nil)
+	g := h.repo.addGroup(false)
+	boss, plain := id(), id()
+	h.repo.users[boss], h.repo.users[plain] = "super_admin", "user"
+	h.repo.members[g] = []uuid.UUID{boss, plain}
+
+	admin := ctxAs(rbac.RoleAdmin)
+	isErr(t, h.uc.RemoveMember(admin, g, boss), accessGroupModel.ErrNotHeld)
+	assert.Contains(t, h.repo.members[g], boss)
+	require.NoError(t, h.uc.RemoveMember(admin, g, plain))
+	require.NoError(t, h.uc.RemoveMember(ctxAs(rbac.RoleSuperAdmin), g, boss))
+}
+
+func TestUpdateAndArchiveNeedEverythingTheGroupHolds(t *testing.T) {
+	// The group holds the sysadmin role; an admin does not hold the infrastructure keys.
+	h, _ := setup(authz.Admin, nil)
+	g := h.repo.addGroup(false)
+	h.repo.grants = []postgres.ListAccessGroupGrantsRow{{ID: id(), ScopeType: "platform", RoleKey: string(authz.Sysadmin)}}
+	admin := ctxAs(rbac.RoleAdmin)
+	_, err := h.uc.UpdateGroup(admin, g, "renamed", "")
+	isErr(t, err, accessGroupModel.ErrNotHeld)
+	isErr(t, h.uc.ArchiveGroup(admin, g), accessGroupModel.ErrNotHeld)
+	assert.Zero(t, h.uow.saved)
+
+	top, _ := setup(authz.SuperAdmin, nil)
+	g2 := top.repo.addGroup(false)
+	top.repo.grants = h.repo.grants
+	_, err = top.uc.UpdateGroup(ctxAs(rbac.RoleSuperAdmin), g2, "renamed", "")
+	require.NoError(t, err)
+	require.NoError(t, top.uc.ArchiveGroup(ctxAs(rbac.RoleSuperAdmin), g2))
+}
+
+func TestShorteningARegrantNeedsTheDeleteKey(t *testing.T) {
+	soon, later := clock.Add(time.Hour), clock.Add(48*time.Hour)
+	for name, tc := range map[string]struct {
+		stored   pgtype.Timestamptz
+		next     *time.Time
+		needsDel bool
+	}{
+		"earlier than stored":      {pgtype.Timestamptz{Time: later, Valid: true}, &soon, true},
+		"from permanent to a date": {pgtype.Timestamptz{}, &soon, true},
+		"later than stored":        {pgtype.Timestamptz{Time: soon, Valid: true}, &later, false},
+		"to permanent":             {pgtype.Timestamptz{Time: soon, Valid: true}, nil, false},
+	} {
+		store := authztest.Store{Platform: []authz.Grant{{Role: authz.SuperAdmin}}, Events: map[uuid.UUID][]authz.Grant{}}
+		ev := authz.NewEvaluator(store, func() time.Time { return clock })
+		h, ctx := setup(authz.SuperAdmin, nil)
+		uc := accessGroup.New(h.repo, fakeWorker{h.repo, h.uow}, denying{ev, authz.AccessGrantsDelete}, func() time.Time { return clock })
+		g := h.repo.addGroup(false)
+		h.repo.grants = []postgres.ListAccessGroupGrantsRow{{ID: id(), ScopeType: "platform", RoleKey: string(authz.CatalogReader), ExpiresAt: tc.stored}}
+		_, err := uc.GrantToGroup(ctx, g, accessGroup.GrantInput{Role: authz.CatalogReader, Scope: authz.ScopePlatform, ExpiresAt: tc.next})
+		if tc.needsDel {
+			assert.ErrorIs(t, err, accessGroupModel.ErrNotHeld.Err(), name)
+		} else {
+			assert.NoError(t, err, name)
+		}
+	}
+	// With the delete key a shortening goes through.
+	h, ctx := setup(authz.SuperAdmin, nil)
+	g := h.repo.addGroup(false)
+	h.repo.grants = []postgres.ListAccessGroupGrantsRow{{ID: id(), ScopeType: "platform", RoleKey: string(authz.CatalogReader), ExpiresAt: pgtype.Timestamptz{Time: later, Valid: true}}}
+	_, err := h.uc.GrantToGroup(ctx, g, accessGroup.GrantInput{Role: authz.CatalogReader, Scope: authz.ScopePlatform, ExpiresAt: &soon})
+	require.NoError(t, err)
 }

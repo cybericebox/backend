@@ -773,6 +773,7 @@ func TestSetIndividualParticipantHiddenUpdatesPersonalTeam(t *testing.T) {
 func allowNonStaff(q *postgresMocks.MockQuerier) {
 	q.EXPECT().GetEventManager(gomock.Any(), gomock.Any()).Return(postgres.EventManager{}, pgx.ErrNoRows).AnyTimes()
 	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), gomock.Any()).Return(false, nil).AnyTimes()
+	q.EXPECT().LockEventUserAccess(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 }
 
 // Staff by a grant only (to the person, or to a group they are in): event_managers has no row, the access grants do.
@@ -796,6 +797,7 @@ func TestApproveParticipant_StaffThroughAGrantIsRefused(t *testing.T) {
 	q := newFormGateMock(ctrl)
 	uc := newUC(q)
 	eventID, userID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	q.EXPECT().LockEventUserAccess(gomock.Any(), postgres.LockEventUserAccessParams{EventID: eventID, UserID: userID}).Return(nil)
 	q.EXPECT().GetEventManager(gomock.Any(), gomock.Any()).Return(postgres.EventManager{}, pgx.ErrNoRows)
 	q.EXPECT().HasLiveEventAccessGrant(gomock.Any(), gomock.Any()).Return(true, nil)
 

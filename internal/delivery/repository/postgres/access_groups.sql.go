@@ -36,6 +36,18 @@ func (q *Queries) AccessUserRole(ctx context.Context, id uuid.UUID) (string, err
 	return role, err
 }
 
+const accessUserStoredRole = `-- name: AccessUserStoredRole :one
+SELECT role::text AS role FROM users WHERE id = $1
+`
+
+// The stored role of a person whatever their status (a blocked person still holds their role).
+func (q *Queries) AccessUserStoredRole(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, accessUserStoredRole, id)
+	var role string
+	err := row.Scan(&role)
+	return role, err
+}
+
 const addAccessGroupMember = `-- name: AddAccessGroupMember :execrows
 INSERT INTO access_group_members (group_id, user_id, added_by)
 VALUES ($1, $2, $3)
@@ -626,6 +638,23 @@ func (q *Queries) LockAccessGroup(ctx context.Context, id uuid.UUID) (LockAccess
 	var i LockAccessGroupRow
 	err := row.Scan(&i.ID, &i.ArchivedAt)
 	return i, err
+}
+
+const lockEventUserAccess = `-- name: LockEventUserAccess :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 0))
+`
+
+type LockEventUserAccessParams struct {
+	EventID uuid.UUID `json:"event_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+// Serialises, for one person at one event, the grant of staff access (to the person or through a group) and the
+// approval of the person as a participant: staff never take part (spec §5.1), and without the lock two transactions
+// that each see the other side absent could both commit (write skew). Held to the end of the transaction.
+func (q *Queries) LockEventUserAccess(ctx context.Context, arg LockEventUserAccessParams) error {
+	_, err := q.db.Exec(ctx, lockEventUserAccess, arg.EventID, arg.UserID)
+	return err
 }
 
 const removeAccessGroupMember = `-- name: RemoveAccessGroupMember :execrows

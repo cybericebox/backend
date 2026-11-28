@@ -149,6 +149,16 @@ SELECT EXISTS (SELECT 1 FROM events WHERE id = $1)::boolean;
 -- The stored role of an active person (no row: not found or cannot hold access).
 SELECT role::text AS role FROM users WHERE id = $1 AND status = 'active' AND deleted_at IS NULL;
 
+-- name: AccessUserStoredRole :one
+-- The stored role of a person whatever their status (a blocked person still holds their role).
+SELECT role::text AS role FROM users WHERE id = $1;
+
+-- name: LockEventUserAccess :exec
+-- Serialises, for one person at one event, the grant of staff access (to the person or through a group) and the
+-- approval of the person as a participant: staff never take part (spec §5.1), and without the lock two transactions
+-- that each see the other side absent could both commit (write skew). Held to the end of the transaction.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(event_id)::uuid::text || ':' || sqlc.arg(user_id)::uuid::text, 0));
+
 -- name: InsertAccessGroupLog :exec
 INSERT INTO access_grant_log (actor_id, action, scope_type, event_id, subject_type, subject_id, group_id, role_key, reason)
 VALUES (sqlc.narg(actor_id), sqlc.arg(action), sqlc.arg(scope_type), sqlc.narg(event_id), sqlc.arg(subject_type),

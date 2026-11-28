@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+
+	"github.com/cybericebox/backend/internal/delivery/repository/eventManagerRepo"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cybericebox/backend/internal/delivery/repository/eventConfigRepo"
@@ -115,7 +117,11 @@ func registerError(reason ParticipationReason) error {
 // membership (owner, manager or viewer): staff run the event and never
 // compete in it; the hidden moderators team is how they try it out.
 func (u *EventUseCase) isEventStaff(ctx context.Context, eventID, userID uuid.UUID) (bool, error) {
-	_, err := u.managers.Get(ctx, eventID, userID)
+	return isEventStaffVia(ctx, u.managers, eventID, userID)
+}
+
+func isEventStaffVia(ctx context.Context, managers *eventManagerRepo.Repository, eventID, userID uuid.UUID) (bool, error) {
+	_, err := managers.Get(ctx, eventID, userID)
 	if err == nil {
 		return true, nil
 	}
@@ -124,7 +130,7 @@ func (u *EventUseCase) isEventStaff(ctx context.Context, eventID, userID uuid.UU
 	}
 	// A staff role granted only through the access grants, to the person or to a group they are in, makes them staff too
 	// (access groups, spec §5.1: staff cannot register). event_managers does not see it.
-	held, err := u.managers.HasLiveGrant(ctx, eventID, userID)
+	held, err := managers.HasLiveGrant(ctx, eventID, userID)
 	if err != nil {
 		return false, model.ErrPlatform.WithError(err).WithMessage("Failed to check event staff grants").Err()
 	}
@@ -439,14 +445,23 @@ func (u *EventUseCase) SetIndividualParticipantHidden(ctx context.Context, event
 // events.write (or a dedicated moderation permission).
 func (u *EventUseCase) ApproveParticipant(ctx context.Context, eventID, userID, by uuid.UUID) error {
 	// A person who became staff after they registered (a grant, their own or a group's) is not approved as a participant.
-	staff, err := u.isEventStaff(ctx, eventID, userID)
-	if err != nil {
-		return err
+	// The check runs in the transaction of the approval, under the lock the grant of staff access takes too, so the two
+	// cannot both pass (write skew).
+	notStaff := func(ctx context.Context, repo IRepository) error {
+		managers := eventManagerRepo.New(repo)
+		if err := managers.LockUser(ctx, eventID, userID); err != nil {
+			return model.ErrPlatform.WithError(err).WithMessage("Failed to lock the participant").Err()
+		}
+		staff, err := isEventStaffVia(ctx, managers, eventID, userID)
+		if err != nil {
+			return err
+		}
+		if staff {
+			return participantModel.ErrStaffCannotParticipate.Err()
+		}
+		return nil
 	}
-	if staff {
-		return participantModel.ErrStaffCannotParticipate.Err()
-	}
-	if err := u.decideParticipantWithSignal(ctx, eventID, userID, by, signalModel.TypeParticipantApprovalRegistrationApproved, true, func(p *participantModel.Participant, now time.Time) error {
+	if err := u.decideParticipantWithSignal(ctx, eventID, userID, by, signalModel.TypeParticipantApprovalRegistrationApproved, true, notStaff, func(p *participantModel.Participant, now time.Time) error {
 		if p.Invited {
 			return participantModel.ErrInvitationRequired.Err()
 		}
@@ -472,7 +487,7 @@ func (u *EventUseCase) ApproveParticipant(ctx context.Context, eventID, userID, 
 // RejectParticipant transitions a pending request to rejected. Route gate:
 // events.write (or a dedicated moderation permission).
 func (u *EventUseCase) RejectParticipant(ctx context.Context, eventID, userID, by uuid.UUID) error {
-	return u.decideParticipantWithSignal(ctx, eventID, userID, by, signalModel.TypeParticipantApprovalRegistrationRejected, false, func(p *participantModel.Participant, now time.Time) error {
+	return u.decideParticipantWithSignal(ctx, eventID, userID, by, signalModel.TypeParticipantApprovalRegistrationRejected, false, nil, func(p *participantModel.Participant, now time.Time) error {
 		return p.Reject(now, by)
 	})
 }
@@ -482,10 +497,11 @@ func (u *EventUseCase) decideParticipantWithSignal(
 	eventID, userID, by uuid.UUID,
 	decisionType signalModel.Type,
 	enroll bool,
+	guard func(context.Context, IRepository) error,
 	decide func(*participantModel.Participant, time.Time) error,
 ) error {
 	if u.signalPublishers == nil {
-		return u.decideParticipant(ctx, eventID, userID, decide)
+		return u.decideParticipant(ctx, eventID, userID, guard, decide)
 	}
 	if u.uow == nil {
 		return model.ErrPlatform.WithMessage("Event transaction is not configured").Err()
@@ -495,6 +511,11 @@ func (u *EventUseCase) decideParticipantWithSignal(
 		return err
 	}
 	defer unit.Restore()
+	if guard != nil {
+		if err = guard(txCtx, txRepo); err != nil {
+			return err
+		}
+	}
 	participants := participantRepo.New(txRepo)
 	p, err := participants.Get(txCtx, eventID, userID)
 	if err != nil {
@@ -555,8 +576,34 @@ func (u *EventUseCase) decideParticipantWithSignal(
 // Approve/Reject: no optimistic lock is needed (the write is a single
 // primary-keyed UPDATE, not a whole-aggregate write competing on updated_at),
 // but a zero-rows write still means the row vanished between Get and Update.
-func (u *EventUseCase) decideParticipant(ctx context.Context, eventID, userID uuid.UUID, decide func(*participantModel.Participant, time.Time) error) error {
-	p, err := u.participants.Get(ctx, eventID, userID)
+func (u *EventUseCase) decideParticipant(ctx context.Context, eventID, userID uuid.UUID, guard func(context.Context, IRepository) error, decide func(*participantModel.Participant, time.Time) error) error {
+	if guard != nil && u.uow != nil {
+		txCtx, txRepo, unit, err := u.uow.UnitOfWork(ctx)
+		if err != nil {
+			return err
+		}
+		defer unit.Restore()
+		if err = guard(txCtx, txRepo); err != nil {
+			return err
+		}
+		if err = u.decideParticipantVia(txCtx, participantRepo.New(txRepo), eventID, userID, decide); err != nil {
+			return err
+		}
+		if err = unit.Save(); err != nil {
+			return model.ErrPlatform.WithError(err).WithMessage("Failed to update participant").Err()
+		}
+		return nil
+	}
+	if guard != nil {
+		if err := guard(ctx, u.repo); err != nil {
+			return err
+		}
+	}
+	return u.decideParticipantVia(ctx, u.participants, eventID, userID, decide)
+}
+
+func (u *EventUseCase) decideParticipantVia(ctx context.Context, participants *participantRepo.Repository, eventID, userID uuid.UUID, decide func(*participantModel.Participant, time.Time) error) error {
+	p, err := participants.Get(ctx, eventID, userID)
 	if err != nil {
 		if repositoryTools.IsObjectNotFoundError(err) {
 			return participantModel.ErrParticipantNotFound.Err()
@@ -566,7 +613,7 @@ func (u *EventUseCase) decideParticipant(ctx context.Context, eventID, userID uu
 	if err = decide(&p, time.Now()); err != nil {
 		return err
 	}
-	affected, err := u.participants.Update(ctx, p)
+	affected, err := participants.Update(ctx, p)
 	if err != nil {
 		return model.ErrPlatform.WithError(err).WithMessage("Failed to update participant").Err()
 	}

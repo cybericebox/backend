@@ -42,6 +42,10 @@ func (f fakeQueries) CreateEventManager(_ context.Context, _ postgres.CreateEven
 	return f.created, f.err
 }
 
+func (f fakeQueries) LockEventUserAccess(_ context.Context, _ postgres.LockEventUserAccessParams) error {
+	return f.err
+}
+
 func (f fakeQueries) HasLiveEventAccessGrant(_ context.Context, a postgres.HasLiveEventAccessGrantParams) (bool, error) {
 	return a.EventID != uuid.Nil && a.UserID != uuid.Nil && f.row.Role == 1, f.err
 }

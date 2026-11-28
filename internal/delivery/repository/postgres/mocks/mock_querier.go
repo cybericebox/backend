@@ -74,6 +74,21 @@ func (mr *MockQuerierMockRecorder) AccessUserRole(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccessUserRole", reflect.TypeOf((*MockQuerier)(nil).AccessUserRole), ctx, id)
 }
 
+// AccessUserStoredRole mocks base method.
+func (m *MockQuerier) AccessUserStoredRole(ctx context.Context, id uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AccessUserStoredRole", ctx, id)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AccessUserStoredRole indicates an expected call of AccessUserStoredRole.
+func (mr *MockQuerierMockRecorder) AccessUserStoredRole(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AccessUserStoredRole", reflect.TypeOf((*MockQuerier)(nil).AccessUserStoredRole), ctx, id)
+}
+
 // AddAccessGroupMember mocks base method.
 func (m *MockQuerier) AddAccessGroupMember(ctx context.Context, arg postgres.AddAccessGroupMemberParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -13590,6 +13605,20 @@ func (m *MockQuerier) LockEventTeamsForLabSourceChange(ctx context.Context, even
 func (mr *MockQuerierMockRecorder) LockEventTeamsForLabSourceChange(ctx, eventID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockEventTeamsForLabSourceChange", reflect.TypeOf((*MockQuerier)(nil).LockEventTeamsForLabSourceChange), ctx, eventID)
+}
+
+// LockEventUserAccess mocks base method.
+func (m *MockQuerier) LockEventUserAccess(ctx context.Context, arg postgres.LockEventUserAccessParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockEventUserAccess", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// LockEventUserAccess indicates an expected call of LockEventUserAccess.
+func (mr *MockQuerierMockRecorder) LockEventUserAccess(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockEventUserAccess", reflect.TypeOf((*MockQuerier)(nil).LockEventUserAccess), ctx, arg)
 }
 
 // LockExerciseForImport mocks base method.
