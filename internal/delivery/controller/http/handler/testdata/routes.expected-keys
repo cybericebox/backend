@@ -16,6 +16,7 @@ GET    /api/admin/assistant/statistics/events/:eventID | keys: anyOf(cyberbrain.
 PUT    /api/admin/assistant/statistics/events/:eventID | keys: anyOf(cyberbrain.stats.update,events.stats_source.update) @ platform | data: - | A.3 #51
 GET    /api/admin/audit-log | keys: platform.audit.read @ platform | data: platform.addresses.read | A.3 #52; override: owner decision 2026-11-28 Q7: the recorded client address is a platform.addresses.read answer field, masked without the key
 GET    /api/admin/audit-log/export | keys: platform.audit.read @ platform | data: platform.addresses.read | A.3 #53; override: owner decision 2026-11-28 Q7: the recorded client address is a platform.addresses.read answer field, masked without the key
+GET    /api/admin/client-addresses | keys: platform.addresses.read @ platform | data: - | not in A.3; override: admin API for the stored client addresses (no UI yet); owner decision 2026-11-28 Q7: platform.addresses.read
 GET    /api/admin/dashboard | keys: anyOf(events.list,infrastructure.read,exercises.elevations.read,platform.errors.read,analytics.read,users.list) @ platform | data: events.list,infrastructure.read,exercises.elevations.read,platform.errors.read,analytics.read,users.list | A.3 #54
 GET    /api/admin/errors | keys: platform.errors.read @ platform | data: - | A.3 #55
 GET    /api/admin/errors/:groupID | keys: platform.errors.read @ platform | data: - | A.3 #56
