@@ -578,6 +578,13 @@ type LabMeta struct {
 	AgentEnforcesVPNReverse bool
 }
 
+// LabDeploy is one lab of a batch deploy: what DeployLab takes.
+type LabDeploy struct {
+	Group, Lab string
+	Meta       LabMeta
+	Topology   exerciseModel.Topology
+}
+
 // Labels of a lab with VPN gateways, one pair per VPN gateway: the prefix plus the gateway's name (a DNS label of at most 35
 // characters, so the key stays inside the 63 of a label name). LabelVPNReversePrefix: "1" when its exercise allows lab-initiated
 // connections to the VPN clients through that gateway, "0" when it does not. LabelVPNReverseSentPrefix: "1" when the key that

@@ -3,6 +3,7 @@ package event
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -605,6 +606,12 @@ func (u *EventUseCase) deployAndObserveStandLabs(ctx context.Context, e eventMod
 	pulls := map[topologyKey]standImages{}
 	budget := u.standDeployBudget
 	var errs []error
+	// A port that deploys many labs in one go gets the labs this pass decided on after the loop: the loop itself only
+	// decides (phase A) and observes, so the observation never waits behind the deploy calls.
+	var batch *standBatch
+	if _, ok := u.infra.(labBatchDeployer); ok {
+		batch = &standBatch{}
+	}
 	for _, lab := range pending {
 		binding := lab.Binding
 		if binding.DeployedAt == nil {
@@ -613,7 +620,11 @@ func (u *EventUseCase) deployAndObserveStandLabs(ctx context.Context, e eventMod
 				continue
 			}
 			budget--
-			held, deployErr := u.deployStandLab(ctx, e, lab, fair, topologies, pulls, now)
+			began := time.Now()
+			held, deployErr := u.deployStandLab(ctx, e, lab, fair, topologies, pulls, now, batch)
+			if batch != nil {
+				batch.prepare += time.Since(began)
+			}
 			if held {
 				// waiting for transient image trouble deploys nothing: the slot goes to the next Lab
 				budget++
@@ -709,7 +720,75 @@ func (u *EventUseCase) deployAndObserveStandLabs(ctx context.Context, e eventMod
 			}
 		}
 	}
+	if batch != nil && len(batch.ready) > 0 {
+		errs = append(errs, u.deployStandBatch(ctx, e, batch, ready, now)...)
+	}
 	return ready, errors.Join(errs...)
+}
+
+// labBatchDeployer is the optional capability of the infrastructure port that creates many labs in a few calls instead
+// of a few calls per lab. It answers one error (nil: created) per lab, in the order it was given; without it each lab
+// is deployed with DeployLab.
+type labBatchDeployer interface {
+	DeployLabs(ctx context.Context, labs []infraModel.LabDeploy) []error
+}
+
+// standBatch collects the labs of one pass that are ready to be sent.
+type standBatch struct {
+	ready   []readyStandLab
+	prepare time.Duration // phase A: what the pass spent deciding on the labs (topology, images, quota, checks)
+}
+
+// readyStandLab is a lab that passed everything the stand pass decides and waits for the send.
+type readyStandLab struct {
+	lab       labBindingRepo.PendingLab
+	canonical eventLabModel.Lab
+	deploy    infraModel.LabDeploy
+}
+
+// deployStandBatch sends the labs phase A collected (phase B). Each lab then goes the way a single DeployLab went: its
+// error is read by handleDeployError (a wait, a stale-lab replacement or a failure), its success is recorded.
+func (u *EventUseCase) deployStandBatch(ctx context.Context, e eventModel.Event, batch *standBatch, ready map[uuid.UUID]struct{}, now time.Time) []error {
+	deployer := u.infra.(labBatchDeployer)
+	items := make([]infraModel.LabDeploy, len(batch.ready))
+	for i, r := range batch.ready {
+		items[i] = r.deploy
+	}
+	sent := time.Now()
+	results := deployer.DeployLabs(u.withPlacementNeed(ctx, e.ID), items)
+	sendDuration := time.Since(sent)
+	if len(results) != len(items) {
+		wrong := fmt.Errorf("batch deploy answered %d results for %d labs", len(results), len(items))
+		results = make([]error, len(items))
+		for i := range results {
+			results[i] = wrong
+		}
+	}
+	var errs []error
+	marked := time.Now()
+	deployed, failed := 0, 0
+	for i, r := range batch.ready {
+		if err := results[i]; err != nil {
+			failed++
+			err = exerciseModel.InVariantIfScoped(err, int(r.lab.VariantIndex)+1)
+			_, wait, handled := u.handleDeployError(ctx, r.lab, r.canonical, err, now)
+			if wait != "" {
+				u.recordStandLabWait(ctx, r.lab.Binding, wait, now)
+			}
+			if handled != nil {
+				errs = append(errs, handled)
+			}
+			continue
+		}
+		deployed++
+		if _, err := u.labBindings.MarkDeployed(ctx, r.lab.Binding, now); err != nil {
+			errs = append(errs, model.ErrPlatform.WithError(err).WithMessage("Failed to record stand lab deploy").Err())
+		}
+	}
+	log.Info().Str("event_id", e.ID.String()).Int("prepared", len(items)).Int("deployed", deployed).Int("failed", failed).
+		Dur("prepare", batch.prepare).Dur("send", sendDuration).Dur("record", time.Since(marked)).
+		Msg("Stand deploy pass")
+	return errs
 }
 
 // retryFailedStandLabs puts the failed Labs the agent never accepted back to pending once their backoff is over
@@ -873,8 +952,8 @@ func (u *EventUseCase) failStandLab(ctx context.Context, binding labBindingModel
 // anything records what it waits for on its binding (see eventStandModel.Wait*), so the wait is visible and a
 // long one reaches the organizers; a deploy error that is no verdict about the Lab (the agent does not answer,
 // a stale Lab of the same name is being replaced) keeps the Lab pending instead of failing it.
-func (u *EventUseCase) deployStandLab(ctx context.Context, e eventModel.Event, lab labBindingRepo.PendingLab, fair bool, topologies map[topologyKey]exerciseModel.Topology, pulls map[topologyKey]standImages, now time.Time) (held bool, err error) {
-	held, wait, err := u.tryDeployStandLab(ctx, e, lab, fair, topologies, pulls, now)
+func (u *EventUseCase) deployStandLab(ctx context.Context, e eventModel.Event, lab labBindingRepo.PendingLab, fair bool, topologies map[topologyKey]exerciseModel.Topology, pulls map[topologyKey]standImages, now time.Time, batch *standBatch) (held bool, err error) {
+	held, wait, err := u.tryDeployStandLab(ctx, e, lab, fair, topologies, pulls, now, batch)
 	if wait != "" {
 		u.recordStandLabWait(ctx, lab.Binding, wait, now)
 	}
@@ -896,7 +975,7 @@ func (u *EventUseCase) recordStandLabWait(ctx context.Context, binding labBindin
 	log.Info().Str("lab_group", binding.LabGroupName).Str("lab", binding.LabName).Str("wait", reason).Msg("Stand lab waits")
 }
 
-func (u *EventUseCase) tryDeployStandLab(ctx context.Context, e eventModel.Event, lab labBindingRepo.PendingLab, fair bool, topologies map[topologyKey]exerciseModel.Topology, pulls map[topologyKey]standImages, now time.Time) (held bool, wait string, err error) {
+func (u *EventUseCase) tryDeployStandLab(ctx context.Context, e eventModel.Event, lab labBindingRepo.PendingLab, fair bool, topologies map[topologyKey]exerciseModel.Topology, pulls map[topologyKey]standImages, now time.Time, batch *standBatch) (held bool, wait string, err error) {
 	if u.topologies == nil {
 		return false, "", model.ErrPlatform.WithMessage("Laboratory deployment is not configured").Err()
 	}
@@ -999,6 +1078,14 @@ func (u *EventUseCase) tryDeployStandLab(ctx context.Context, e eventModel.Event
 				return u.recordInitialCreateDispatch(ctx, canonical, dispatch)
 			}
 		}
+	}
+	if batch != nil {
+		// Collected: the pass sends every lab it decided on in a few calls once the loop is done.
+		batch.ready = append(batch.ready, readyStandLab{
+			lab: lab, canonical: canonical,
+			deploy: infraModel.LabDeploy{Group: lab.Binding.LabGroupName, Lab: lab.Binding.LabName, Meta: meta, Topology: topology},
+		})
+		return false, "", nil
 	}
 	// The team's group is placed and sized by what the whole event puts on it (largest device, team size, internet labs).
 	if err := u.infra.DeployLab(u.withPlacementNeed(ctx, e.ID), lab.Binding.LabGroupName, lab.Binding.LabName, meta, topology); err != nil {

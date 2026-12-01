@@ -349,9 +349,81 @@ func (f *Fleet) Health(ctx context.Context) error {
 }
 
 func (f *Fleet) DeployLab(ctx context.Context, group, lab string, meta infraModel.LabMeta, topo exerciseModel.Topology) error {
+	p, err := f.prepareLab(ctx, group, lab, meta, topo, nil)
+	if err != nil {
+		return err
+	}
+	err = p.member.Client.DeployLab(p.in.ctx, group, lab, p.in.meta, p.in.topo)
+	f.refreshAfterRefusal(ctx, p.member, err)
+	return err
+}
+
+// refreshAfterRefusal reads the features of an agent again when it refused a lab for what it offers.
+func (f *Fleet) refreshAfterRefusal(ctx context.Context, m *Member, err error) {
+	if errors.Is(err, infraModel.ErrDevicePersistenceUnavailable.Err()) || errors.Is(err, exerciseModel.ErrConsoleUnavailable.Err()) ||
+		errors.Is(err, exerciseModel.ErrKernelLogUnavailable.Err()) {
+		// The agent itself refused: what it offers changed since the cached report; the next try sees the truth.
+		refreshOnRefusal(ctx, m.Features, time.Now(), featuresReader(m))
+	}
+}
+
+// preparedLab is a lab that passed every check of the fleet and has its agent.
+type preparedLab struct {
+	member *Member
+	in     batchLab
+}
+
+// DeployLabs deploys many labs at once: every lab passes the checks and the placement of DeployLab on its own (a lab that
+// fails one gets its own error), then the labs of each agent are sent in a few batch calls (Client.deployBatch). The
+// answer holds one error (or nil) per lab, in order.
+func (f *Fleet) DeployLabs(ctx context.Context, labs []infraModel.LabDeploy) []error {
+	errs := make([]error, len(labs))
+	started := time.Now()
+	placed := map[string]*Member{}
+	byMember := map[*Member][]int{}
+	var order []*Member
+	prepared := make([]preparedLab, len(labs))
+	for i, l := range labs {
+		p, err := f.prepareLab(ctx, l.Group, l.Lab, l.Meta, l.Topology, placed)
+		if err != nil {
+			errs[i] = err
+			continue
+		}
+		prepared[i] = p
+		if _, ok := byMember[p.member]; !ok {
+			order = append(order, p.member)
+		}
+		byMember[p.member] = append(byMember[p.member], i)
+	}
+	checked := time.Since(started)
+	var wg sync.WaitGroup
+	for _, m := range order {
+		idxs := byMember[m]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			batch := make([]batchLab, len(idxs))
+			for j, i := range idxs {
+				batch[j] = prepared[i].in
+			}
+			for j, err := range m.Client.deployBatch(ctx, batch) {
+				errs[idxs[j]] = err
+				f.refreshAfterRefusal(ctx, m, err)
+			}
+		}()
+	}
+	wg.Wait()
+	log.Info().Int("labs", len(labs)).Int("agents", len(order)).Dur("checks_and_placement", checked).Dur("total", time.Since(started)).Msg("Lab batch dispatched")
+	return errs
+}
+
+// prepareLab runs everything DeployLab decides before it calls the agent: the checks of the lab against its agent, the
+// placement of its group, the reservations. placed (may be nil) remembers the agent of each group already placed in this
+// batch, so a group is placed once and its other labs follow it, as they would after the first lab claimed it.
+func (f *Fleet) prepareLab(ctx context.Context, group, lab string, meta infraModel.LabMeta, topo exerciseModel.Topology, placed map[string]*Member) (preparedLab, error) {
 	// Console lines first, before any agent work: no agent that is used serves them, or none takes this many cables.
 	if err := f.requireConsoleLinesFresh(ctx, topo); err != nil {
-		return err
+		return preparedLab{}, err
 	}
 	// The need is read from the presets; then the agent gets explicit resources: requests equal limits, the
 	// size of the preset.
@@ -363,19 +435,26 @@ func (f *Fleet) DeployLab(ctx context.Context, group, lab string, meta infraMode
 		ctx = infraModel.WithGroupReservation(ctx, meta.GroupReservation)
 	}
 	if err := f.requireProfilesSomewhere(topo); err != nil {
-		return err
+		return preparedLab{}, err
 	}
-	m, err := f.memberForCreate(ctx, group)
-	if err != nil {
-		return err
+	m := placed[group]
+	if m == nil {
+		var err error
+		if m, err = f.memberForCreate(ctx, group); err != nil {
+			return preparedLab{}, err
+		}
+		if placed != nil {
+			placed[group] = m
+		}
 	}
+	var err error
 	if err = requireProfiles(m, topo); err != nil {
-		return err
+		return preparedLab{}, err
 	}
 	// A group that lives on an agent stays there: a lab that passes its maxima is refused here, with the
 	// same error the placement gives.
 	if v := f.fitOf(m, infraModel.PlacementNeedFrom(ctx)); v != nil {
-		return noAgentFits(v)
+		return preparedLab{}, noAgentFits(v)
 	}
 	// The agent says what it offers: a topology that needs more is refused here, before anything is created.
 	if feat := m.Features.Get(); feat != nil && !feat.Persistence.Available && wantsPersistence(topo) {
@@ -383,22 +462,22 @@ func (f *Fleet) DeployLab(ctx context.Context, group, lab string, meta infraMode
 		// (once per window) before refusing.
 		feat = refreshOnRefusal(ctx, m.Features, time.Now(), featuresReader(m))
 		if feat != nil && !feat.Persistence.Available {
-			return infraModel.ErrDevicePersistenceUnavailable.Err()
+			return preparedLab{}, infraModel.ErrDevicePersistenceUnavailable.Err()
 		}
 	}
 	// The same for the options of contract 1.5: checks, terminal, bootstrap and their sizes; and the console lines of contract 3.1.
 	needs := exerciseModel.NeedsOf(topo, meta.Checks)
 	if err = f.requireLabOptions(ctx, m, needs); err != nil {
-		return err
+		return preparedLab{}, err
 	}
 	if err = f.requireConsoleLines(ctx, m, needs); err != nil {
-		return err
+		return preparedLab{}, err
 	}
 	if meta.GroupPartID, err = f.partOn(ctx, m, meta.GroupReservation); err != nil {
-		return err
+		return preparedLab{}, err
 	}
 	if meta.PartID, err = f.partOn(ctx, m, meta.Reservation); err != nil {
-		return err
+		return preparedLab{}, err
 	}
 	// The key that allows connections from the lab to the VPN clients can only be sent to an agent known to accept it, and
 	// without it a capable agent blocks them: a lab whose exercise needs them is not created before the features are known.
@@ -406,19 +485,13 @@ func (f *Fleet) DeployLab(ctx context.Context, group, lab string, meta infraMode
 	if feat == nil && wantsVPNReverse(topo) {
 		feat = refreshOnRefusal(ctx, m.Features, time.Now(), featuresReader(m))
 		if feat == nil {
-			return status.Error(codes.Unavailable, "the features of the laboratory agent are not known yet")
+			return preparedLab{}, status.Error(codes.Unavailable, "the features of the laboratory agent are not known yet")
 		}
 	}
 	if feat != nil {
 		meta.AgentEnforcesVPNReverse = feat.EnforcesVPNReverse()
 	}
-	err = m.Client.DeployLab(f.withSizes(ctx, m), group, lab, meta, topo)
-	if errors.Is(err, infraModel.ErrDevicePersistenceUnavailable.Err()) || errors.Is(err, exerciseModel.ErrConsoleUnavailable.Err()) ||
-		errors.Is(err, exerciseModel.ErrKernelLogUnavailable.Err()) {
-		// The agent itself refused: what it offers changed since the cached report; the next try sees the truth.
-		refreshOnRefusal(ctx, m.Features, time.Now(), featuresReader(m))
-	}
-	return err
+	return preparedLab{member: m, in: batchLab{ctx: f.withSizes(ctx, m), group: group, lab: lab, meta: meta, topo: topo}}, nil
 }
 
 // requireLabOptions refuses a lab that needs an option of the laboratory the agent does not offer. An agent that has not

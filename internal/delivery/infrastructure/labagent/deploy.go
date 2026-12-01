@@ -33,7 +33,7 @@ const deployVariantID = "v"
 
 // namespaceWait bounds the wait for the group namespace to be provisioned (the
 // LabGroup reconciler creates it within a few seconds).
-const (
+var (
 	namespaceWait     = 30 * time.Second
 	namespacePollTick = 500 * time.Millisecond
 )
@@ -350,6 +350,12 @@ func (c *Client) ensureGroup(
 	if err == nil || !strings.Contains(err.Error(), groupSpecDiffers) {
 		return err
 	}
+	return c.adoptExistingGroup(ctx, group, err)
+}
+
+// adoptExistingGroup settles a create of a group that answered groupSpecDiffers (err): the group is kept as it is when its
+// sizes hold what the plan needs, otherwise the refusal stands.
+func (c *Client) adoptExistingGroup(ctx context.Context, group string, err error) error {
 	// The group exists with another spec: its sizes were planned when it was created, and its
 	// suspended / VPN-disabled flags are owned by the access sync (SetLabGroup*), so a create
 	// request cannot match them and never will. Adopt it as it is, instead of failing forever.
@@ -882,7 +888,11 @@ func oneResult(op string, results []*labpb.ItemResult) error {
 	if len(results) != 1 {
 		return fmt.Errorf("%s: %d results for 1 item", op, len(results))
 	}
-	r := results[0]
+	return resultErr(op, results[0])
+}
+
+// resultErr reads one item of a batch answer (see oneResult).
+func resultErr(op string, r *labpb.ItemResult) error {
 	if r.GetState() != labpb.ItemState_ITEM_STATE_FAILED {
 		return nil
 	}
@@ -1148,6 +1158,19 @@ func (c *Client) ensureServersOn(ctx context.Context, group string, needVPN, nee
 	if err != nil {
 		return err
 	}
+	changes := serverChanges(g, needVPN, needInternet)
+	if changes == nil {
+		return nil
+	}
+	res, err := c.UpdateLabGroups(ctx, &labpb.UpdateLabGroupsRequest{Items: []*labpb.UpdateLabGroupItem{{Name: group, Changes: changes}}})
+	if err != nil {
+		return agentErr("turn on the lab group servers", err)
+	}
+	return oneResult("turn on the lab group servers", res.GetResults())
+}
+
+// serverChanges is what turns on the switches of a group that a lab about to be made needs; nil when nothing is to change.
+func serverChanges(g *labpb.LabGroup, needVPN, needInternet bool) *labpb.LabGroupChanges {
 	changes := &labpb.LabGroupChanges{}
 	if needVPN && !g.GetVpnEnabled() && !g.GetStatus().GetSuspended() {
 		on := true
@@ -1160,9 +1183,5 @@ func (c *Client) ensureServersOn(ctx context.Context, group string, needVPN, nee
 	if changes.VpnEnabled == nil && changes.InternetEnabled == nil {
 		return nil
 	}
-	res, err := c.UpdateLabGroups(ctx, &labpb.UpdateLabGroupsRequest{Items: []*labpb.UpdateLabGroupItem{{Name: group, Changes: changes}}})
-	if err != nil {
-		return agentErr("turn on the lab group servers", err)
-	}
-	return oneResult("turn on the lab group servers", res.GetResults())
+	return changes
 }
