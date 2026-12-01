@@ -754,6 +754,9 @@ type observedLabStatus struct {
 // monitoring stream reported, with no call to the agent.
 type streamLabStatuses interface {
 	StreamLabStatus(group, lab string) (exerciseModel.LabDeployStatus, bool)
+	// StreamsAllLive is true when this replica holds a live stream of every agent. The stream is led by one replica
+	// (advisory lock) while the stand pass runs on any replica: without a live stream here, nothing is known from it.
+	StreamsAllLive() bool
 }
 
 // labStatusSafetyPoll is how often the agent is asked for the status of a pending Lab the stream does not report (no stream
@@ -817,7 +820,8 @@ func (u *EventUseCase) fetchLabStatuses(ctx context.Context, pending []labBindin
 				out[lab.Binding.ID] = observedLabStatus{status: status}
 				continue
 			}
-			if !u.labPolls.due(lab.Binding.ID, *lab.Binding.DeployedAt, now) {
+			// The slow safety net only where this replica has the streams; elsewhere every pass asks, as it always did.
+			if streams.StreamsAllLive() && !u.labPolls.due(lab.Binding.ID, *lab.Binding.DeployedAt, now) {
 				continue
 			}
 		}

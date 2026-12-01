@@ -27,6 +27,9 @@ func TestStreamLabStatusFollowsTheStream(t *testing.T) {
 		t.Fatalf("delta status = %+v, %v; want ready", st, ok)
 	}
 	f.SetStreamDown(m.ID, true)
+	if f.StreamsAllLive() {
+		t.Fatal("a down stream is not live")
+	}
 	if _, ok := f.StreamLabStatus("g", "l1"); ok {
 		t.Fatal("a down stream must not be believed")
 	}

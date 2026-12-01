@@ -17,6 +17,8 @@ type streamLabs struct {
 	mu   sync.RWMutex
 	labs map[streamLabKey]streamLab
 	down map[uuid.UUID]bool
+	// up is the agents whose stream delivered a message on this replica and has not broken since.
+	up map[uuid.UUID]bool
 }
 
 type streamLabKey struct{ group, lab string }
@@ -71,6 +73,29 @@ func (f *Fleet) SetStreamDown(agent uuid.UUID, down bool) {
 		s.down = map[uuid.UUID]bool{}
 	}
 	s.down[agent] = down
+	if s.up == nil {
+		s.up = map[uuid.UUID]bool{}
+	}
+	s.up[agent] = !down
+}
+
+// StreamsAllLive is true when this replica holds a live monitoring stream of every agent of the fleet. Only then is a lab
+// that the stream does not report worth waiting for; otherwise (another replica leads the stream, or it is down) the
+// stream says nothing about the lab and the caller must ask the agent.
+func (f *Fleet) StreamsAllLive() bool {
+	members := f.Members()
+	if len(members) == 0 {
+		return false
+	}
+	s := &f.stream
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, m := range members {
+		if !s.up[m.ID] {
+			return false
+		}
+	}
+	return true
 }
 
 // StreamLabStatus is the status the monitoring stream last reported for the lab; ok is false when the stream has not

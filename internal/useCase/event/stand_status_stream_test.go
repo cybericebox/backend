@@ -20,7 +20,11 @@ type streamInfra struct {
 	Infrastructure
 	stream map[string]exerciseModel.LabDeployStatus
 	asked  atomic.Int32
+	// notLive says this replica holds no live stream.
+	notLive bool
 }
+
+func (s *streamInfra) StreamsAllLive() bool { return !s.notLive }
 
 func (s *streamInfra) StreamLabStatus(group, lab string) (exerciseModel.LabDeployStatus, bool) {
 	v, ok := s.stream[group+"/"+lab]
@@ -46,6 +50,18 @@ func TestReadinessComesFromTheStreamWithoutAskingTheAgent(t *testing.T) {
 	outcome, _ := eventStandModel.Classify(got[up.Binding.ID].status, *up.Binding.DeployedAt, now)
 	require.Equal(t, eventStandModel.OutcomeReady, outcome)
 	require.Zero(t, infra.asked.Load(), "a lab the stream reports must not be polled")
+}
+
+func TestWithoutALiveStreamEveryPassAsksTheAgent(t *testing.T) {
+	now := time.Now()
+	infra := &streamInfra{notLive: true}
+	u := &EventUseCase{infra: infra}
+	lab := deployedPendingLab("g", "silent", now.Add(-5*time.Second))
+	for i := range 3 {
+		got := u.fetchLabStatuses(context.Background(), []labBindingRepo.PendingLab{lab}, now.Add(time.Duration(i)*10*time.Second))
+		require.Len(t, got, 1)
+	}
+	require.EqualValues(t, 3, infra.asked.Load())
 }
 
 func TestUnreportedLabIsPolledOnlyAsASlowSafetyNet(t *testing.T) {
