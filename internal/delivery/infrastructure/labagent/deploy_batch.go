@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 // A batch deploy sends the labs of one agent in a few calls instead of four to six calls per lab. One CreateLabs call
 // carries at most deployChunkItems labs (the agent takes labclient.MaxItems) and at most deployChunkBytes of request
 // (the agent reads labclient.MaxRequestSize), so one lost call costs a bounded part of the batch.
+// The stand run (laboratory hack/stand/launch-speed.sh) tunes both numbers.
 const (
 	deployChunkItems = 500
 	deployChunkBytes = labclient.MaxRequestSize * 3 / 4
@@ -440,32 +443,104 @@ func labsRequest(labels map[string]string, sends []labSend) *labpb.CreateLabsReq
 
 // createLabsChunk sends one call and returns an error (or nil) per lab of it.
 func (c *Client) createLabsChunk(ctx context.Context, sends []labSend, stats *batchStats) []error {
-	out := make([]error, len(sends))
-	res, err := c.CreateLabs(ctx, labsRequest(c.requestLabels(), sends))
-	if err != nil {
-		if len(sends) > 1 && !wholeCallFailure(err) {
-			// The agent refuses a call as a whole for one bad lab: find it by halves, the others are made.
-			stats.splitCalls++
-			mid := len(sends) / 2
-			return append(c.createLabsChunk(ctx, sends[:mid], stats), c.createLabsChunk(ctx, sends[mid:], stats)...)
-		}
-		e := agentErr("create lab", err)
+	out, refusal := c.tryLabsChunk(ctx, sends, stats)
+	if refusal != nil {
+		out = make([]error, len(sends))
+		e := agentErr("create lab", refusal)
 		for i := range out {
 			out[i] = e
 		}
-		return out
 	}
+	return out
+}
+
+// itemOfRefusal reads which item the agent names in a refusal of the whole call ("item 3 (group/lab): ..."); false when
+// it names none.
+var itemOfRefusal = regexp.MustCompile(`^item (\d+)\b`)
+
+func failingItem(err error, n int) (int, bool) {
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.InvalidArgument {
+		return 0, false
+	}
+	m := itemOfRefusal.FindStringSubmatch(st.Message())
+	if m == nil {
+		return 0, false
+	}
+	i, convErr := strconv.Atoi(m[1])
+	if convErr != nil || i < 0 || i >= n {
+		return 0, false
+	}
+	return i, true
+}
+
+// tryLabsChunk sends one call. refusal is set (and out is nil) when the call as a whole has no verdict per lab: the agent
+// does not answer, a single lab is refused, or every part of the call is refused for the same reason (a systemic refusal
+// that splitting cannot cure). A refusal that names the failing lab drops exactly that lab and sends the rest again; one
+// that names none is split by halves until the lab that causes it is alone.
+func (c *Client) tryLabsChunk(ctx context.Context, sends []labSend, stats *batchStats) (out []error, refusal error) {
+	res, err := c.CreateLabs(ctx, labsRequest(c.requestLabels(), sends))
+	return c.settleLabsChunk(ctx, sends, res, err, stats)
+}
+
+// settleLabsChunk reads the answer of the call that carried sends (see tryLabsChunk).
+func (c *Client) settleLabsChunk(ctx context.Context, sends []labSend, res *labpb.BatchResult, err error, stats *batchStats) (out []error, refusal error) {
+	if err != nil {
+		if wholeCallFailure(err) || len(sends) == 1 {
+			return nil, err
+		}
+		stats.splitCalls++
+		if bad, named := failingItem(err, len(sends)); named {
+			out = make([]error, len(sends))
+			out[bad] = agentErr("create lab", err)
+			rest := make([]labSend, 0, len(sends)-1)
+			restIdx := make([]int, 0, len(sends)-1)
+			for i, s := range sends {
+				if i != bad {
+					rest = append(rest, s)
+					restIdx = append(restIdx, i)
+				}
+			}
+			for j, e := range c.createLabsChunk(ctx, rest, stats) {
+				out[restIdx[j]] = e
+			}
+			return out, nil
+		}
+		mid := len(sends) / 2
+		// Both halves are sent first: when both are refused with the same code the refusal is systemic (the labs share
+		// what the agent refuses) and splitting further would only repeat it.
+		leftRes, leftErr := c.CreateLabs(ctx, labsRequest(c.requestLabels(), sends[:mid]))
+		rightRes, rightErr := c.CreateLabs(ctx, labsRequest(c.requestLabels(), sends[mid:]))
+		if leftErr != nil && rightErr != nil && status.Code(leftErr) == status.Code(rightErr) {
+			return nil, err
+		}
+		left, leftRefusal := c.settleLabsChunk(ctx, sends[:mid], leftRes, leftErr, stats)
+		right, rightRefusal := c.settleLabsChunk(ctx, sends[mid:], rightRes, rightErr, stats)
+		fill := func(part []error, refusal error, n int) []error {
+			if refusal == nil {
+				return part
+			}
+			part = make([]error, n)
+			e := agentErr("create lab", refusal)
+			for i := range part {
+				part[i] = e
+			}
+			return part
+		}
+		return append(fill(left, leftRefusal, mid), fill(right, rightRefusal, len(sends)-mid)...), nil
+	}
+	out = make([]error, len(sends))
 	if len(res.GetResults()) != len(sends) {
 		e := fmt.Errorf("create lab: %d results for %d items", len(res.GetResults()), len(sends))
 		for i := range out {
 			out[i] = e
 		}
-		return out
+		return out, nil
 	}
 	for i, r := range res.GetResults() {
 		out[i] = resultErr("create lab", r)
 	}
-	return out
+	return out, nil
 }
 
 // wholeCallFailure tells a call that did not reach a verdict about its labs (the agent does not answer, is busy or is

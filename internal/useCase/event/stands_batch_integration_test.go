@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/cybericebox/backend/internal/delivery/repository/postgres"
+	"github.com/cybericebox/backend/internal/delivery/repository/resourceCalendarRepo"
 	infraModel "github.com/cybericebox/backend/internal/model/infrastructure"
+	calModel "github.com/cybericebox/backend/internal/model/resourceCalendar"
 	"github.com/cybericebox/backend/internal/useCase/event"
 )
 
@@ -17,9 +20,14 @@ import (
 type batchStandAgent struct {
 	*standAgent
 	batches [][]string
+	// beforeSend sees the whole batch before any lab of it is created.
+	beforeSend func(ctx context.Context, labs []infraModel.LabDeploy)
 }
 
 func (b *batchStandAgent) DeployLabs(ctx context.Context, labs []infraModel.LabDeploy) []error {
+	if b.beforeSend != nil {
+		b.beforeSend(ctx, labs)
+	}
 	keys := make([]string, len(labs))
 	errs := make([]error, len(labs))
 	for i, l := range labs {
@@ -77,4 +85,35 @@ func TestStandEngine_BatchFailureOfOneLabLeavesTheOthers(t *testing.T) {
 	f.pass(t)
 	require.Len(t, b.batches, 1)
 	require.Len(t, f.agent.deployed, len(b.batches[0])-1)
+}
+
+// The quota of every lab of the batch is admitted, in the pending order of the pass, before the first lab is sent: the
+// batch path decides first (phase A) and sends after.
+func TestStandEngine_BatchAdmitsQuotaBeforeTheSend(t *testing.T) {
+	f := newStandFixture(t)
+	f.uc.SetAllocationAccounting(true)
+	ctx := context.Background()
+	now := time.Now()
+	r, err := calModel.NewEventReservation(calModel.EventInput{EventID: f.eventID, Window: calModel.Window{Start: now.Add(-time.Hour), End: now.Add(time.Hour)}, Teams: 20, PerTeam: calModel.Amount{CPUMillicores: 10000, MemoryBytes: 10 << 30}}, f.ownerID, now)
+	require.NoError(t, err)
+	r.SetPlacement([]calModel.Share{{AgentID: uuid.Must(uuid.NewV7()), Units: 20}}, 0, now)
+	require.NoError(t, resourceCalendarRepo.New(f.db.Queries).CreateReservation(ctx, r))
+	b := f.useBatchAgent(200)
+	f.uc.SetAllocationAccounting(true)
+	var admittedAtSend int
+	var sent int
+	b.beforeSend = func(ctx context.Context, labs []infraModel.LabDeploy) {
+		sent = len(labs)
+		for _, l := range labs {
+			var state string
+			require.NoError(t, f.db.Pool.QueryRow(ctx, `SELECT allocation->>'RuntimeState' FROM event_team_labs WHERE lab_group_name=$1 AND lab_name=$2`, l.Group, l.Lab).Scan(&state))
+			if state == "Admitted" {
+				admittedAtSend++
+			}
+		}
+	}
+	f.pass(t)
+	require.Len(t, b.batches, 1)
+	require.NotZero(t, sent)
+	require.Equal(t, sent, admittedAtSend, "every lab of the batch is admitted before the first one is sent")
 }

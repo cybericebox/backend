@@ -34,6 +34,8 @@ type batchAgent struct {
 	stuck       map[string]bool // groups that never get a namespace
 	failItem    map[string]string
 	refuseNamed string // a call that carries this lab is refused as a whole
+	nameItem    bool   // the refusal names the item by index, as the agent does
+	refuseAll   bool   // every call is refused as a whole, naming no item
 	callErr     error
 }
 
@@ -95,9 +97,15 @@ func (a *batchAgent) CreateLabs(_ context.Context, in *labpb.CreateLabsRequest, 
 		return nil, a.callErr
 	}
 	out := &labpb.BatchResult{}
-	for _, it := range in.GetItems() {
+	if a.refuseAll {
+		return nil, status.Error(codes.InvalidArgument, "variant \"v0\": refused")
+	}
+	for i, it := range in.GetItems() {
 		if a.refuseNamed != "" && it.GetName() == a.refuseNamed {
-			return nil, status.Error(codes.InvalidArgument, "item "+it.GetName()+": invalid")
+			if a.nameItem {
+				return nil, status.Errorf(codes.InvalidArgument, "item %d (%s/%s): invalid", i, it.GetLabGroup(), it.GetName())
+			}
+			return nil, status.Error(codes.InvalidArgument, "invalid lab "+it.GetName())
 		}
 	}
 	for _, it := range in.GetItems() {
@@ -298,6 +306,36 @@ func TestBatchRefusedAsAWholeIsSplitToTheBadLab(t *testing.T) {
 		if (i == 3) != (err != nil) {
 			t.Fatalf("lab %d err = %v", i, err)
 		}
+	}
+}
+
+func TestBatchRefusalThatNamesTheItemDropsOnlyThatItem(t *testing.T) {
+	a := newBatchAgent()
+	a.refuseNamed, a.nameItem = "lab-3", true
+	labs := batchLabs(2, 4, func(int) exerciseModel.Topology { return nodeTopology("img") })
+	errs := newClient2(a).deployBatch(context.Background(), labs)
+	for i, err := range errs {
+		if (i == 3) != (err != nil) {
+			t.Fatalf("lab %d err = %v", i, err)
+		}
+	}
+	if len(a.labCalls) != 2 || len(a.labCalls[1].GetItems()) != 7 {
+		t.Fatalf("one refused call and one resend of the other 7, got %d calls", len(a.labCalls))
+	}
+}
+
+func TestBatchSystemicRefusalIsNotSplitFurther(t *testing.T) {
+	a := newBatchAgent()
+	a.refuseAll = true
+	labs := batchLabs(2, 4, func(int) exerciseModel.Topology { return nodeTopology("img") })
+	errs := newClient2(a).deployBatch(context.Background(), labs)
+	for i, err := range errs {
+		if err == nil {
+			t.Fatalf("lab %d must carry the refusal", i)
+		}
+	}
+	if len(a.labCalls) != 3 {
+		t.Fatalf("the call and its two halves, no more: %d calls", len(a.labCalls))
 	}
 }
 
