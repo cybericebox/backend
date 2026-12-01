@@ -613,18 +613,25 @@ func (c *Client) labStatus(
 			errNotFound,
 		)
 	}
-	status := mapLabStatus(list.GetItems()[0])
+	status := statusOfLab(list.GetItems()[0], agentEnforces)
+	status.GroupImageWarning = g.GetStatus().GetImageWarning()
+	return status, nil
+}
+
+// statusOfLab is mapLabStatus with the VPN gateways' reverse-connection view, which comes from the labels of the lab and
+// depends on whether the agent enforces the block.
+func statusOfLab(l *labpb.Lab, agentEnforces bool) exerciseModel.LabDeployStatus {
+	status := mapLabStatus(l)
 	for i := range status.Gateways {
 		g := &status.Gateways[i]
 		if g.Kind != "vpn" {
 			continue
 		}
-		labels := list.GetItems()[0].GetLabels()
+		labels := l.GetLabels()
 		g.ReverseConnections = labels[infraModel.LabelVPNReversePrefix+g.Name] == "1"
 		g.Reverse = vpnReverseOf(labels, g.Name, g.LabInitiatedBlocked, agentEnforces)
 	}
-	status.GroupImageWarning = g.GetStatus().GetImageWarning()
-	return status, nil
+	return status
 }
 
 // ListGroupLabs names the Labs of one group. A group the agent does not know has none.

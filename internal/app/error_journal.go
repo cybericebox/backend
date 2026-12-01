@@ -31,12 +31,22 @@ type agentLink struct {
 	journal *errorJournalUseCase.Journal
 	id      uuid.UUID
 	name    string
+	// fleet, when set, is told whether the stream works, so lab readiness is read from it only while it does.
+	fleet interface{ SetStreamDown(uuid.UUID, bool) }
 }
 
 func (l agentLink) Down(cause error) {
+	if l.fleet != nil {
+		l.fleet.SetStreamDown(l.id, true)
+	}
 	l.journal.AgentLinkDown(context.Background(), l.id, l.name, cause)
 }
-func (l agentLink) Up() { l.journal.AgentLinkUp(context.Background(), l.id, l.name) }
+func (l agentLink) Up() {
+	if l.fleet != nil {
+		l.fleet.SetStreamDown(l.id, false)
+	}
+	l.journal.AgentLinkUp(context.Background(), l.id, l.name)
+}
 
 // agentErrors maps the error journal part of a monitoring message of one agent to the journal's own shape.
 func agentErrors(report *labpb.ErrorJournal) errorJournalUseCase.AgentErrors {

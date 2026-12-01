@@ -600,7 +600,7 @@ func (u *EventUseCase) deployAndObserveStandLabs(ctx context.Context, e eventMod
 	if fair {
 		pending = deployGroupOrder(pending)
 	}
-	statuses := u.fetchLabStatuses(ctx, pending)
+	statuses := u.fetchLabStatuses(ctx, pending, now)
 	topologies := map[topologyKey]exerciseModel.Topology{}
 	pulls := map[topologyKey]standImages{}
 	budget := u.standDeployBudget
@@ -623,7 +623,10 @@ func (u *EventUseCase) deployAndObserveStandLabs(ctx context.Context, e eventMod
 			}
 			continue
 		}
-		observed := statuses[binding.ID]
+		observed, known := statuses[binding.ID]
+		if !known {
+			continue // the stream has not reported it and its safety-net poll is not due
+		}
 		status, statusErr := observed.status, observed.err
 		if statusErr != nil {
 			// A transient agent error is retried next pass; a Lab that stays
@@ -747,16 +750,80 @@ type observedLabStatus struct {
 	err    error
 }
 
-// fetchLabStatuses reads the agent status of every pending Lab that was already deployed, in parallel with a
-// bound, keyed by binding id. Lab not deployed yet have no entry.
-func (u *EventUseCase) fetchLabStatuses(ctx context.Context, pending []labBindingRepo.PendingLab) map[uuid.UUID]observedLabStatus {
-	var observe []labBindingRepo.PendingLab
-	for _, lab := range pending {
-		if lab.Binding.DeployedAt != nil {
-			observe = append(observe, lab)
+// streamLabStatuses is the optional capability of the agent port that serves the status of a lab from what the
+// monitoring stream reported, with no call to the agent.
+type streamLabStatuses interface {
+	StreamLabStatus(group, lab string) (exerciseModel.LabDeployStatus, bool)
+}
+
+// labStatusSafetyPoll is how often the agent is asked for the status of a pending Lab the stream does not report (no stream
+// yet, the stream is down, or this replica does not hold it): readiness normally comes from the stream.
+const labStatusSafetyPoll = time.Minute
+
+// labPollTimes remembers when the agent was last asked about each pending Lab.
+type labPollTimes struct {
+	mu   sync.Mutex
+	last map[uuid.UUID]time.Time
+}
+
+// due reports whether the Lab may be polled at now and, when it may, records the poll. A Lab never polled counts from since.
+func (p *labPollTimes) due(id uuid.UUID, since, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.last == nil {
+		p.last = map[uuid.UUID]time.Time{}
+	}
+	last, ok := p.last[id]
+	if !ok {
+		last = since
+	}
+	if now.Sub(last) < labStatusSafetyPoll {
+		return false
+	}
+	p.last[id] = now
+	return true
+}
+
+// keep forgets the Labs that are no longer pending.
+func (p *labPollTimes) keep(ids map[uuid.UUID]struct{}) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id := range p.last {
+		if _, ok := ids[id]; !ok {
+			delete(p.last, id)
 		}
 	}
-	out := make(map[uuid.UUID]observedLabStatus, len(observe))
+}
+
+// fetchLabStatuses reads the status of every pending Lab that was already deployed, keyed by binding id. The monitoring
+// stream is the source when the agent port has it; the agent is asked (in parallel with a bound) only for a Lab the stream
+// does not report, and then at most once per labStatusSafetyPoll. A port without the stream is asked on every pass. A Lab
+// that is not deployed yet, or whose answer is not due, has no entry.
+func (u *EventUseCase) fetchLabStatuses(ctx context.Context, pending []labBindingRepo.PendingLab, now time.Time) map[uuid.UUID]observedLabStatus {
+	streams, _ := u.infra.(streamLabStatuses)
+	if u.labPolls == nil {
+		u.labPolls = &labPollTimes{}
+	}
+	out := map[uuid.UUID]observedLabStatus{}
+	var observe []labBindingRepo.PendingLab
+	deployed := map[uuid.UUID]struct{}{}
+	for _, lab := range pending {
+		if lab.Binding.DeployedAt == nil {
+			continue
+		}
+		deployed[lab.Binding.ID] = struct{}{}
+		if streams != nil {
+			if status, ok := streams.StreamLabStatus(lab.Binding.LabGroupName, lab.Binding.LabName); ok {
+				out[lab.Binding.ID] = observedLabStatus{status: status}
+				continue
+			}
+			if !u.labPolls.due(lab.Binding.ID, *lab.Binding.DeployedAt, now) {
+				continue
+			}
+		}
+		observe = append(observe, lab)
+	}
+	u.labPolls.keep(deployed)
 	if len(observe) == 0 {
 		return out
 	}
