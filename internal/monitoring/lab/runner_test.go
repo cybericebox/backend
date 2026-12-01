@@ -82,7 +82,7 @@ func TestConsumePersistsClusterCapacityWithoutAnEventTeam(t *testing.T) {
 func update(epoch string, sequence int64, snapshot bool, groups ...string) *labpb.MonitoringUpdate {
 	u := &labpb.MonitoringUpdate{AgentId: "agent-a", AgentEpoch: epoch, Sequence: sequence, ObservedAtUnixMs: time.Now().UnixMilli(), SchemaVersion: 1, Snapshot: snapshot}
 	for _, g := range groups {
-		u.Groups = append(u.Groups, &labpb.LabGroup{Name: g})
+		u.Groups = append(u.Groups, &labpb.LabGroup{Name: g, Generation: sequence}) // every message changes the group, as a real delta does
 	}
 	return u
 }

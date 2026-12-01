@@ -260,7 +260,11 @@ func Run(cfg *config.Config) {
 			runner = runner.WithChecksSink(labMonitoring.NewChecksRecorder(labCheckRepo.New(repo.Pool()), time.Now))
 			// The public address a participant's VPN peer comes from: kept for the person and the platform admin only.
 			runner = runner.WithAddressesSink(labMonitoring.NewAddressesRecorder(labActivityRepo.New(repo), time.Now))
-			runner = runner.WithLinkSink(agentLink{journal: ucs.Journal, id: member.ID, name: member.Name})
+			runner = runner.WithLinkSink(agentLink{journal: ucs.Journal, id: member.ID, name: member.Name, fleet: fleet})
+			// Readiness of the labs comes from the stream; a stream that is down is not believed.
+			runner = runner.WithLabsSink(func(_ context.Context, snapshot bool, labs []*labpb.Lab, deleted []*labpb.MonitoringDeletedKey, observedAt time.Time) {
+				fleet.ObserveStreamLabs(member, snapshot, labs, deleted, observedAt)
+			})
 			// The agent's reservations: their phase, the ending notice and the usage drive the calendar's parts.
 			runner = runner.WithReservationsSink(func(ctx context.Context, snapshot bool, reservations []*labpb.Reservation, deleted []string) error {
 				listed, gone := labagent.ReservationsOf(reservations, deleted)

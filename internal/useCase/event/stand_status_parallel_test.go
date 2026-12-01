@@ -45,7 +45,7 @@ func TestFetchLabStatusesReadsInParallelWithABound(t *testing.T) {
 	}
 	pending = append(pending, labBindingRepo.PendingLab{Binding: labBindingModel.Binding{ID: uuid.Must(uuid.NewV7())}}) // not deployed: not asked
 	started := time.Now()
-	got := u.fetchLabStatuses(context.Background(), pending)
+	got := u.fetchLabStatuses(context.Background(), pending, time.Now())
 	elapsed := time.Since(started)
 	require.Len(t, got, 64)
 	require.Less(t, elapsed, 64*50*time.Millisecond/4, "sequential reads would take 3.2s")

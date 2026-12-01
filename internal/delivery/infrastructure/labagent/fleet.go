@@ -97,6 +97,8 @@ type Fleet struct {
 	members     []*Member // ordered by priority, then name
 	// policy is the platform's device resources settings (the frame an agent must meet, the presets).
 	policy resourcesModel.Policy
+	// stream is the lab status the monitoring streams reported (see StreamLabStatus).
+	stream streamLabs
 }
 
 // NewFleet builds a fleet. store may be nil only while the fleet has at most one member.

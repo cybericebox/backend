@@ -187,6 +187,8 @@ type EventUseCase struct {
 	labLifecycleWorkers                        int
 	// labBusy holds the labs a pass is handling now, so a lab is never moved by two workers at once (a slow pass overlapping the next).
 	labBusy *labBusySet
+	// labPolls paces the safety-net status polls of pending labs the monitoring stream does not report.
+	labPolls *labPollTimes
 	// labCleanupWake runs the queued laboratory group teardown now instead of at the next periodic tick; nil: no wake.
 	labCleanupWake func(context.Context) error
 	// cancelNotices cancels the queued notices of a deleted event; nil: nothing is cancelled.
@@ -425,7 +427,7 @@ func NewEventUseCase(deps Dependencies) *EventUseCase {
 	if retryMax < retryMin {
 		retryMax = 5 * time.Minute
 	}
-	return &EventUseCase{previewLabs: deps.PreviewLabs, repo: deps.Repo, labLifecycleBatch: batch, labLifecycleRetryMin: retryMin, labLifecycleRetryMax: retryMax, labLifecycleWorkers: labLifecycleWorkers(deps.LabLifecycleWorkers), labBusy: &labBusySet{},
+	return &EventUseCase{previewLabs: deps.PreviewLabs, repo: deps.Repo, labLifecycleBatch: batch, labLifecycleRetryMin: retryMin, labLifecycleRetryMax: retryMax, labLifecycleWorkers: labLifecycleWorkers(deps.LabLifecycleWorkers), labBusy: &labBusySet{}, labPolls: &labPollTimes{},
 		standDeployBudget:        standDeployBudget,
 		prewarmLead:              deps.StandPrewarmLead,
 		prewarmWait:              deps.StandPrewarmWait,
