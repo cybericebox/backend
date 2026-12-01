@@ -43,9 +43,19 @@ type ConsoleSession struct {
 }
 
 // DeviceTouch is what one VPN client exchanged with one lab address in a minute (BytesOut from the client, BytesIn from the lab).
+// ConnectionsOut is the TCP connections the client started towards the device, ConnectionsIn the TCP connections the device
+// started towards the client (contract 3.4; 0 from an older agent, which does not report them).
 type DeviceTouch struct {
-	Client, DstAddress string
-	BytesOut, BytesIn  int64
+	Client, DstAddress             string
+	BytesOut, BytesIn              int64
+	ConnectionsOut, ConnectionsIn int64
+}
+
+// Touched says whether the exchange makes the device touched by the client: the client sent bytes to it, or the device opened a
+// TCP connection to the client (a reverse shell). Lab-originated UDP or ICMP alone (bytes from the lab, nothing from the client,
+// no connection) is the lab talking, not the participant reaching the device.
+func (t DeviceTouch) Touched() bool {
+	return t.BytesOut > 0 || t.ConnectionsIn > 0
 }
 
 // ClientAddress is where a participant was seen from on a laboratory entry (contract 3.3). Client is the LabGroupClient name,

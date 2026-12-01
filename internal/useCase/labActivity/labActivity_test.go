@@ -228,6 +228,39 @@ func TestFoldKeepsEgressPerLabAndMergesAConsoleSession(t *testing.T) {
 	assert.EqualValues(t, 61000, b.Sessions[0].ClosedMs, "open and close events of one session are one session")
 }
 
+func touchConn(lab, client, dst string, out, in, connsOut, connsIn int64) infraModel.ActivityEvent {
+	return infraModel.ActivityEvent{Lab: lab, Touch: &infraModel.DeviceTouch{Client: client, DstAddress: dst, BytesOut: out, BytesIn: in, ConnectionsOut: connsOut, ConnectionsIn: connsIn}}
+}
+
+// A device is touched when the client sent bytes to it or the device opened a TCP connection to the client; bytes the lab alone
+// sent (UDP, ICMP) do not touch it. VPN bytes stay out + in of every fact.
+func TestFoldCountsADeviceTouchedOnlyByClientBytesOrALabTCPConnection(t *testing.T) {
+	cases := []struct {
+		name    string
+		ev      infraModel.ActivityEvent
+		touched bool
+	}{
+		{"client bytes", touchConn("l", "p", "10.0.0.1", 5, 3, 1, 0), true},
+		{"lab TCP connection only", touchConn("l", "p", "10.0.0.2", 0, 9, 0, 1), true},
+		{"lab UDP only", touchConn("l", "p", "10.0.0.3", 0, 9, 0, 0), false},
+		{"both", touchConn("l", "p", "10.0.0.4", 5, 9, 1, 1), true},
+		{"old agent, client bytes, no connection fields", touch("l", "p", "10.0.0.5", 5, 3), true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := labActivity.Fold([]infraModel.ActivityEvent{c.ev})
+			if c.touched {
+				require.Len(t, b.Dsts, 1)
+				assert.Equal(t, c.ev.Touch.DstAddress, b.Dsts[0].Dst)
+			} else {
+				assert.Empty(t, b.Dsts)
+			}
+			require.Len(t, b.Clients, 1, "the traffic is counted whoever started it")
+			assert.Equal(t, c.ev.Touch.BytesOut+c.ev.Touch.BytesIn, b.Clients[0].Bytes)
+		})
+	}
+}
+
 func TestTheSeamGivesFiguresOnlyForTheInstancesThatHaveThem(t *testing.T) {
 	event, team, ex := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	other := assistantStatsRepo.InstanceKey{EventID: event, TeamID: uuid.Must(uuid.NewV7()), EventExerciseID: ex}

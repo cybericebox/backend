@@ -58,7 +58,7 @@ func TestAnActivityPageIsConvertedAndTheCursorPassedBackUnchanged(t *testing.T) 
 		Events: []*labpb.ActivityEvent{
 			{AtMs: 1, LabName: "l-1", Fact: &labpb.ActivityEvent_Egress{Egress: &labpb.InternetEgress{SourceAddress: "10.0.0.5", DstAddress: "1.1.1.1", DstPort: 443, BytesUp: 7, BytesDown: 9}}},
 			{AtMs: 2, LabName: "l-1", Fact: &labpb.ActivityEvent_Console{Console: &labpb.ConsoleSession{SessionId: "s1", Device: "web", Client: "p-1", OpenedAtMs: 1000}}},
-			{AtMs: 3, LabName: "l-1", Fact: &labpb.ActivityEvent_Touch{Touch: &labpb.DeviceTouch{Client: "p-1", DstAddress: "10.0.0.7", BytesOut: 4, BytesIn: 6}}},
+			{AtMs: 3, LabName: "l-1", Fact: &labpb.ActivityEvent_Touch{Touch: &labpb.DeviceTouch{Client: "p-1", DstAddress: "10.0.0.7", BytesOut: 4, BytesIn: 6, ConnectionsOut: 2, ConnectionsIn: 1}}},
 			{AtMs: 4, LabName: "l-1"}, // a fact kind this daemon does not know
 		},
 	}}
@@ -74,6 +74,18 @@ func TestAnActivityPageIsConvertedAndTheCursorPassedBackUnchanged(t *testing.T) 
 	assert.Equal(t, "10.0.0.5", page.Events[0].Egress.SourceAddress)
 	assert.Equal(t, "s1", page.Events[1].Console.SessionID)
 	assert.EqualValues(t, 10, page.Events[2].Touch.BytesOut+page.Events[2].Touch.BytesIn)
+	assert.EqualValues(t, 2, page.Events[2].Touch.ConnectionsOut)
+	assert.EqualValues(t, 1, page.Events[2].Touch.ConnectionsIn)
+}
+
+func TestAnOlderAgentsTouchHasNoConnections(t *testing.T) {
+	page := ActivityPageOf(&labpb.GetLabGroupActivityResponse{Events: []*labpb.ActivityEvent{
+		{AtMs: 1, LabName: "l-1", Fact: &labpb.ActivityEvent_Touch{Touch: &labpb.DeviceTouch{Client: "p-1", DstAddress: "10.0.0.7", BytesOut: 4}}},
+	}})
+	require.Len(t, page.Events, 1)
+	assert.Zero(t, page.Events[0].Touch.ConnectionsOut)
+	assert.Zero(t, page.Events[0].Touch.ConnectionsIn)
+	assert.True(t, page.Events[0].Touch.Touched())
 }
 
 func TestActivityRefusalsHaveTheirOwnMeaning(t *testing.T) {

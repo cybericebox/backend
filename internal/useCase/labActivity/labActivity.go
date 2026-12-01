@@ -301,8 +301,9 @@ func (u *UseCase) PullGroupAddresses(ctx context.Context, group string) error {
 	return nil
 }
 
-// Fold adds a page of raw facts up: a lab is egress-using if any egress event names it; client bytes are out + in summed; the
-// lab addresses a client reached are a set; a console session's open and close events (same id) merge into one. Egress is kept
+// Fold adds a page of raw facts up: a lab is egress-using if any egress event names it; client bytes are out + in summed (every
+// fact, whoever started it); the lab addresses a client touched are a set, and an address is touched only when the client sent
+// bytes to it or the device opened a TCP connection to the client (DeviceTouch.Touched); a console session's open and close events (same id) merge into one. Egress is kept
 // per lab and never attributed to a device or a client.
 func Fold(events []infraModel.ActivityEvent) labActivityRepo.Batch {
 	type clientKey struct{ lab, client string }
@@ -337,7 +338,7 @@ func Fold(events []infraModel.ActivityEvent) labActivityRepo.Batch {
 			}
 			bytes[k] += e.Touch.BytesOut + e.Touch.BytesIn
 			d := dstKey{e.Lab, e.Touch.Client, e.Touch.DstAddress}
-			if !dsts[d] {
+			if e.Touch.Touched() && !dsts[d] {
 				dsts[d] = true
 				dstOrder = append(dstOrder, d)
 			}
