@@ -60,7 +60,7 @@ func ActivityPageOf(res *labpb.GetLabGroupActivityResponse) infraModel.ActivityP
 			ev.Console = &infraModel.ConsoleSession{SessionID: x.GetSessionId(), Device: x.GetDevice(), Client: x.GetClient(), OpenedAtMs: x.GetOpenedAtMs(), ClosedAtMs: x.GetClosedAtMs()}
 		case e.GetTouch() != nil:
 			x := e.GetTouch()
-			ev.Touch = &infraModel.DeviceTouch{Client: x.GetClient(), DstAddress: x.GetDstAddress(), BytesOut: x.GetBytesOut(), BytesIn: x.GetBytesIn()}
+			ev.Touch = &infraModel.DeviceTouch{Client: x.GetClient(), DstAddress: x.GetDstAddress(), BytesOut: x.GetBytesOut(), BytesIn: x.GetBytesIn(), ConnectionsOut: x.GetConnectionsOut(), ConnectionsIn: x.GetConnectionsIn()}
 		case e.GetClientAddress() != nil:
 			x := e.GetClientAddress()
 			ev.Address = &infraModel.ClientAddress{Client: x.GetClient(), Address: x.GetClientAddress(), Surface: x.GetSurface(), SessionID: x.GetSessionId(), FirstSeenMs: x.GetFirstSeenMs(), LastSeenMs: x.GetLastSeenMs()}
