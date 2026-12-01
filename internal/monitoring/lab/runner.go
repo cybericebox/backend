@@ -66,9 +66,13 @@ type Runner struct {
 	addresses AddressesSink
 	// link hears whether the stream to the agent works (the error journal's agent-offline check).
 	link LinkSink
+	// labs hears the labs of every message (their status), so readiness is known without asking the agent.
+	labs LabsSink
 	// position is the last message processed: where a reconnect resumes. It lives in memory for the
 	// runner's lifetime; a restarted daemon starts with a snapshot.
 	position position
+	// usage drops the records of a delta that moved only by usage jitter; reset by every new stream.
+	usage *usageGate
 }
 
 // position is a place in the agent's stream: sequences grow within one epoch (one agent process)
@@ -79,7 +83,7 @@ type position struct {
 }
 
 func NewRunner(pool *pgxpool.Pool, open OpenStream, store Store) *Runner {
-	return &Runner{pool: pool, open: open, store: store, lockKey: advisoryLockKey}
+	return &Runner{pool: pool, open: open, store: store, lockKey: advisoryLockKey, usage: newUsageGate()}
 }
 
 // CapacitySink keeps the capacity an agent reports.
@@ -107,6 +111,16 @@ type ReservationsSink func(ctx context.Context, snapshot bool, reservations []*l
 
 // reservationKind is the deleted-key kind of a reservation.
 const reservationKind = "Reservation"
+
+// LabsSink hears the labs a message carries (all of them in a snapshot, the changed ones in a delta) and the keys it
+// deletes. It must not block.
+type LabsSink func(ctx context.Context, snapshot bool, labs []*labpb.Lab, deleted []*labpb.MonitoringDeletedKey, observedAt time.Time)
+
+// WithLabsSink hands the labs of every message to sink, which keeps their status.
+func (r *Runner) WithLabsSink(sink LabsSink) *Runner {
+	r.labs = sink
+	return r
+}
 
 // WithChecksSink hands the labs of every message to sink, which records the results of their checks.
 func (r *Runner) WithChecksSink(sink ChecksSink) *Runner {
@@ -229,6 +243,9 @@ func (r *Runner) Run(ctx context.Context) error {
 // the selector), so only the epoch and the order are checked, never sequence+1.
 func (r *Runner) consume(ctx context.Context) error {
 	request := &labpb.MonitoringRequest{Selector: r.selector}
+	// A resumed stream replays what was missed against the last persisted state, but after a failed write that state is
+	// unknown: the reference is dropped, so nothing is suppressed until the next snapshot.
+	r.usage.reset()
 	resuming := r.position.epoch != ""
 	if resuming {
 		request.AgentEpoch, request.ResumeAfterSequence = r.position.epoch, r.position.sequence
@@ -271,6 +288,9 @@ func (r *Runner) persist(ctx context.Context, update *labpb.MonitoringUpdate) er
 	}
 	if r.throttle != nil {
 		r.throttle.Observe(ctx, update)
+	}
+	if r.labs != nil && (update.GetSnapshot() || len(update.GetLabs()) > 0 || len(update.GetDeletedKeys()) > 0) {
+		r.labs(ctx, update.GetSnapshot(), update.GetLabs(), update.GetDeletedKeys(), time.UnixMilli(update.GetObservedAtUnixMs()).UTC())
 	}
 	if r.checks != nil && len(update.GetLabs()) > 0 {
 		if err := r.checks(ctx, update.GetLabs(), time.UnixMilli(update.GetObservedAtUnixMs()).UTC()); err != nil {
@@ -338,6 +358,10 @@ func (r *Runner) persist(ctx context.Context, update *labpb.MonitoringUpdate) er
 		return r.pruneAfterSnapshot(ctx, update, receivedAt)
 	}
 	observedAt := time.UnixMilli(update.GetObservedAtUnixMs()).UTC()
+	update = r.usage.filter(update)
+	if !update.GetSnapshot() && len(update.GetGroups()) == 0 && len(update.GetLabs()) == 0 && len(update.GetClients()) == 0 && len(update.GetPolicies()) == 0 && len(update.GetDeletedKeys()) == len(deletedReservations) {
+		return nil // only usage jitter: nothing to store
+	}
 	for groupName, payload := range splitByGroup(update) {
 		encoded, err := protojson.Marshal(payload)
 		if err != nil {
