@@ -169,6 +169,7 @@ func TestUpdateOwnTeamFieldsAllowsOnlyEditableFields(t *testing.T) {
 
 func TestIndividualApprovalIgnoresMaxTeams(t *testing.T) {
 	q := newFormGateMock(gomock.NewController(t))
+	allowNonStaff(q)
 	unit := &testUoW{}
 	uc := event.NewEventUseCase(event.Dependencies{Repo: q, UoW: testUnitOfWorker{repo: q, unit: unit}, Infra: &recordingLabAccessInfra{}})
 	eventID, userID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/gin-gonic/gin"
@@ -64,6 +65,11 @@ func (probeProtector) Route(decl authz.Decl, legacy gin.HandlerFunc) gin.Handler
 		}
 	}
 }
+
+// stepUpLayer stands for protection.RequireStepUp: it asks for a recent confirmation, it decides nobody's access.
+func stepUpLayer(*gin.Context) {}
+
+func (probeProtector) RequireStepUp(time.Duration, bool) gin.HandlerFunc { return stepUpLayer }
 
 type routeSummary struct {
 	method, path string
@@ -312,7 +318,7 @@ var selfWithoutLayerPrefixes = map[string]string{
 
 // notAuthzLayers are middlewares that are in front of a handler but decide
 // nothing about who may call it (presence bookkeeping, request-rate limits).
-var notAuthzLayers = []string{"touchPresence", "RateLimit", "windowLimiter"}
+var notAuthzLayers = []string{"touchPresence", "RateLimit", "windowLimiter", "stepUpLayer"}
 
 func authzLayers(s routeSummary) []string {
 	var out []string

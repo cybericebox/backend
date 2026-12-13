@@ -4,8 +4,14 @@
 POST   /api/access/grants | keys: ? | data: - | A.3 #N7; keys cell not in a declarable form
 DELETE /api/access/grants/:id | keys: ? | data: - | A.3 #N8; scope "the grant's scope" is not a scope source of the plan
 GET    /api/access/grants?scope= | keys: ? | data: - | A.3 #N6; keys cell not in a declarable form
+GET    /api/access/groups | keys: anyOf(access.groups.manage,access.grants.create,events.staff.update) @ platform | data: - | not in A.3; override: access groups (P9, spec A.3.14 N9): the platform keys that pick a group to grant; event.staff.update at any event is not declarable yet (no scope source)
 POST   /api/access/groups | keys: access.groups.manage @ platform | data: - | A.3 #N10
+DELETE /api/access/groups/:id | keys: access.groups.manage @ platform | data: - | not in A.3; override: access groups (P9, A.3.14 N12): archives; never a group the caller is in
+GET    /api/access/groups/:id | keys: anyOf(access.groups.manage,access.grants.create,events.staff.update) @ platform | data: - | not in A.3; override: access groups (P9, A.3.14 N9; event.staff.update at any event is not declarable yet): the members only with access.groups.manage
 PATCH  /api/access/groups/:id | keys: access.groups.manage @ platform | data: - | A.3 #N11
+GET    /api/access/groups/:id/grants | keys: anyOf(access.groups.manage,access.grants.read) @ platform | data: - | not in A.3; override: grants of a group (P9)
+POST   /api/access/groups/:id/grants | keys: access.groups.manage @ platform | data: - | not in A.3; override: grants of a group (P9): the delegation rule and the grant keys of the scope are checked by the use case against the body
+DELETE /api/access/groups/:id/grants/:grantID | keys: access.groups.manage @ platform | data: - | not in A.3; override: grants of a group (P9): the revoke keys of the scope are checked by the use case
 DELETE /api/access/groups/:id/members/:userID | keys: access.groups.manage @ platform | data: - | A.3 #N14
 PUT    /api/access/groups/:id/members/:userID | keys: access.groups.manage @ platform | data: - | A.3 #N13
 GET    /api/access/journal | keys: access.audit.read @ platform | data: - | A.3 #N15

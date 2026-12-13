@@ -40,3 +40,6 @@ DELETE /api/exercises/deploys/:deployID | Q3 2026-11-28: ends the caller's own t
 DELETE /api/exercises/import/jobs/:jobID | Q3 2026-11-28: dismisses the caller's own import job, the owner relation
 DELETE /api/exercises/test-labs/bookings/:bookingID | Q3 2026-11-28: cancels the caller's own booking, the author-level keys
 DELETE /api/exercises/uploads/:uploadID | Q3 2026-11-28: aborts the caller's own upload, the author-level keys
+DELETE /api/access/groups/:id | A.3.14 #N12: archives the group (access.groups.manage); there is no group delete key, the group stays in the journal
+DELETE /api/access/groups/:id/members/:userID | A.3.14 #N14: removes a member (access.groups.manage); a relation, not a deletion of data
+DELETE /api/access/groups/:id/grants/:grantID | access groups (P9): takes a grant away from a group (access.groups.manage, and the revoke key of the grant's scope in the use case)

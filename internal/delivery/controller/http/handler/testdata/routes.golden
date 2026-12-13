@@ -1,3 +1,13 @@
+GET    /api/access/groups | gate: users.role.write | layers: - | keys: anyOf(access.groups.manage,access.grants.create,events.staff.update) @ platform
+POST   /api/access/groups | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
+DELETE /api/access/groups/:id | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
+GET    /api/access/groups/:id | gate: users.role.write | layers: - | keys: anyOf(access.groups.manage,access.grants.create,events.staff.update) @ platform
+PATCH  /api/access/groups/:id | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
+GET    /api/access/groups/:id/grants | gate: users.role.write | layers: - | keys: anyOf(access.groups.manage,access.grants.read) @ platform
+POST   /api/access/groups/:id/grants | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
+DELETE /api/access/groups/:id/grants/:grantID | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
+DELETE /api/access/groups/:id/members/:userID | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
+PUT    /api/access/groups/:id/members/:userID | gate: * | layers: stepUpLayer | keys: access.groups.manage @ platform
 GET    /api/admin/assistant/statistics | gate: platform.settings.read | layers: - | keys: cyberbrain.stats.read @ platform
 PUT    /api/admin/assistant/statistics/defaults/:source | gate: platform.settings.write | layers: - | keys: cyberbrain.stats.update @ platform
 GET    /api/admin/assistant/statistics/events/:eventID | gate: platform.settings.read | layers: - | keys: anyOf(cyberbrain.stats.read,events.read) @ platform

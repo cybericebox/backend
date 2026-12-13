@@ -42,6 +42,25 @@ func (f fakeQueries) CreateEventManager(_ context.Context, _ postgres.CreateEven
 	return f.created, f.err
 }
 
+func (f fakeQueries) LockEventUserAccess(_ context.Context, _ postgres.LockEventUserAccessParams) error {
+	return f.err
+}
+
+func (f fakeQueries) HasLiveEventAccessGrant(_ context.Context, a postgres.HasLiveEventAccessGrantParams) (bool, error) {
+	return a.EventID != uuid.Nil && a.UserID != uuid.Nil && f.row.Role == 1, f.err
+}
+
+func TestHasLiveGrantAsksTheEventAndTheUser(t *testing.T) {
+	e, u := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	held, err := eventManagerRepo.New(fakeQueries{row: postgres.EventManager{Role: 1}}).HasLiveGrant(context.Background(), e, u)
+	if err != nil || !held {
+		t.Fatalf("held %v err %v", held, err)
+	}
+	if held, _ := eventManagerRepo.New(fakeQueries{}).HasLiveGrant(context.Background(), e, u); held {
+		t.Fatal("no grant, not staff")
+	}
+}
+
 func TestGetMapsMembershipAndKeepsItScopedToEventAndUser(t *testing.T) {
 	eventID := uuid.Must(uuid.NewV7())
 	userID := uuid.Must(uuid.NewV7())

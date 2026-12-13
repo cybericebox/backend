@@ -8,8 +8,10 @@ import (
 	"github.com/gofrs/uuid"
 
 	"github.com/cybericebox/backend/internal/advisory"
+	"github.com/cybericebox/backend/internal/authz"
 	"github.com/cybericebox/backend/internal/config"
 	"github.com/cybericebox/backend/internal/delivery/repository"
+	"github.com/cybericebox/backend/internal/delivery/repository/accessGrantRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/assistantRunRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/assistantSaveRepo"
 	"github.com/cybericebox/backend/internal/delivery/repository/assistantStatsRepo"
@@ -58,6 +60,7 @@ import (
 	retentionModel "github.com/cybericebox/backend/internal/model/retention"
 	signalModel "github.com/cybericebox/backend/internal/model/signal"
 	"github.com/cybericebox/backend/internal/session"
+	accessGroupUseCase "github.com/cybericebox/backend/internal/useCase/accessGroup"
 	adminAuditUseCase "github.com/cybericebox/backend/internal/useCase/adminAudit"
 	adminDashboardUseCase "github.com/cybericebox/backend/internal/useCase/adminDashboard"
 	assistantUseCase "github.com/cybericebox/backend/internal/useCase/assistant"
@@ -134,6 +137,8 @@ type (
 		LabActivity *labActivityUseCase.UseCase
 		// ClientAddress gives the platform admin the client addresses kept for one person.
 		*clientAddressUseCase.Reader
+		// AccessGroup: the access groups of the platform admin (groups, members, the grants of a group).
+		*accessGroupUseCase.Groups
 		// Fairplay: the address scan (a periodic job) and the readers of its findings.
 		*fairplayUseCase.Scanner
 		*fairplayUseCase.Findings
@@ -182,6 +187,8 @@ type (
 		// Brain is the connection to cyber-brain (BRAIN_*); an empty endpoint switches the assistant off. It uses
 		// PlatformCipher to seal its client key.
 		Brain config.BrainConfig
+		// Authorizer is the key check of the access model (the evaluator); nil: one over the grants of Repo.
+		Authorizer authz.Authorizer
 	}
 )
 
@@ -269,6 +276,10 @@ func (t testDeployExpiry) ScheduleTestDeployRemovalCheck(ctx context.Context, ow
 }
 
 func NewUseCase(deps Dependencies) *UseCase {
+	authorizer := deps.Authorizer
+	if authorizer == nil {
+		authorizer = authz.NewEvaluator(authz.NewCachedStore(accessGrantRepo.New(deps.Repo), 0), nil)
+	}
 	// Which node profiles an agent can run now: the fleet knows, a test double without it reports none.
 	profiles, _ := deps.LabAgent.(platformSettingsUseCase.IProfileAvailability)
 	// The platform settings come first: the retention periods, the archive limits and the test run leases saved in
@@ -653,6 +664,7 @@ func NewUseCase(deps Dependencies) *UseCase {
 		assistantUC,
 		labActivityUC,
 		clientAddressUseCase.New(deps.Repo),
+		accessGroupUseCase.New(deps.Repo, postgres.NewUnitOfWorker[accessGroupUseCase.Repository](deps.Repo.UoWFactory()), authorizer, nil),
 		fairplayUseCase.NewScanner(deps.Repo, nil),
 		fairplayUseCase.NewFindings(deps.Repo),
 	}

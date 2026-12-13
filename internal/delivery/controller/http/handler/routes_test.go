@@ -2,6 +2,7 @@ package handler
 
 import (
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,6 +18,9 @@ func (noopProtector) DeAuthenticate(*gin.Context)                       {}
 func (noopProtector) RequireCaptcha(string) gin.HandlerFunc             { return func(*gin.Context) {} }
 func (noopProtector) RequirePermission(rbac.Permission) gin.HandlerFunc { return func(*gin.Context) {} }
 func (noopProtector) Route(authz.Decl, gin.HandlerFunc) gin.HandlerFunc { return func(*gin.Context) {} }
+func (noopProtector) RequireStepUp(time.Duration, bool) gin.HandlerFunc {
+	return func(*gin.Context) {}
+}
 
 // Every handler mounts into one router at startup; a path registered twice
 // panics there (gin), so the daemon would not start. Build the whole tree.

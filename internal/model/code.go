@@ -43,4 +43,5 @@ const (
 	AssistantObjectCode
 	ConsoleObjectCode
 	SecondFactorObjectCode
+	AccessGroupObjectCode
 )
