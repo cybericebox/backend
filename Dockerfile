@@ -7,7 +7,7 @@
 # "migrations" (relative to /app), not the source-tree path.
 # The build runs on the build platform and cross-compiles (pure Go, CGO off): arm64 images need no emulation.
 ARG LABORATORY_CONTRACT_SOURCE=1f8d6885654c19b040137ffd2a14df9f99b0a9f5
-FROM --platform=$BUILDPLATFORM mirror.gcr.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM --platform=$BUILDPLATFORM mirror.gcr.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
 ARG LABORATORY_CONTRACT_SOURCE
 ARG TARGETOS=linux
 ARG TARGETARCH
